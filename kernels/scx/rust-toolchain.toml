@@ -1,0 +1,4 @@
+# scx's own toolchain at the pinned commit (its rust-toolchain.toml)
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"

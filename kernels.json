@@ -393,6 +393,33 @@
       "source": "kernels/workpiece/src/cases/{category}/{name_snake}.rs",
       "step": true,
       "binary": ["kernels/workpiece/target/release/brep-bench-workpiece"]
+    },
+    {
+      "name": "scx",
+      "kernel": "https://github.com/brett19/scx",
+      "license": "Apache-2.0",
+      "backend": "Rust",
+      "frontend": "Rust (scx's crates: scx-make, scx-boolean, scx-blend, scx-offset, scx-local and the rest)",
+      "build": [
+        "cargo",
+        "+1.100.0",
+        "build",
+        "--release",
+        "--manifest-path",
+        "kernels/scx/Cargo.toml"
+      ],
+      "command": [
+        "kernels/scx/target/release/brep-bench-scx"
+      ],
+      "version": [
+        "kernels/scx/target/release/brep-bench-scx",
+        "--version"
+      ],
+      "source": "kernels/scx/src/cases/{category}/{name_snake}.rs",
+      "step": true,
+      "binary": [
+        "kernels/scx/target/release/brep-bench-scx"
+      ]
     }
   ]
 }
