@@ -1,0 +1,6 @@
+use crate::kit::*;
+
+pub fn build() -> R<Brep> {
+    let (r, h, d) = (0.00075, 0.0015, 0.000015);
+    cut(&zcyl(0.0, 0.0, r, 0.0, h)?, &zcyl(d, 0.0, r, 0.0, h)?)
+}

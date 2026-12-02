@@ -21,12 +21,14 @@ scx-boolean = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7
 scx-blend = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 scx-offset = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 scx-local = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
-scx-taper = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 scx-bodyq = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 scx-mass = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 scx-check = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 scx-tess = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 scx-step = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
+scx-taper = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
+scx-features = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
+scx-stitch = { git = "https://github.com/brett19/scx", rev = "ebceeb0c63e0096c7b592cf9cbab48404c757514" }
 serde_json = "1"
 
 [profile.release]

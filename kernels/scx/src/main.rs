@@ -24,6 +24,15 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 mod kit;
+mod kit_boolean;
+mod kit_chamfer;
+mod kit_edit;
+mod kit_misc;
+mod kit_fillet;
+mod kit_offset;
+mod kit_shell;
+mod kit_sweep;
+mod kit_swept;
 
 use kit::{Brep, Budget, NoTrace, R, Refusal, Scratch, Settings, Stop};
 
