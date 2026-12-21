@@ -129,7 +129,7 @@ pub fn faces_on(body: &Brep, keep: impl Fn(&Surface) -> bool) -> Vec<FaceId> {
 
 /// `body` with `faces` deleted, the gap closed by the faces round them.
 pub fn delete(body: &Brep, faces: &[FaceId]) -> R<Brep> {
-    Ok(with_cx(|cx| scx_local::delete_faces(body, faces, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_local::delete_faces(body, faces, cx))?))
 }
 
 /// `body` with the faces through the points `at` deleted.
@@ -150,7 +150,7 @@ pub fn delete_tori(body: &Brep) -> R<Brep> {
 /// `body` with the faces through the points `at` moved by `by`.
 pub fn move_at(body: &Brep, at: &[[f64; 3]], by: Motion) -> R<Brep> {
     let faces = faces_at(body, at)?;
-    Ok(with_cx(|cx| scx_local::move_faces(body, &faces, by, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_local::move_faces(body, &faces, by, cx))?))
 }
 
 pub fn translate(v: [f64; 3]) -> Motion {

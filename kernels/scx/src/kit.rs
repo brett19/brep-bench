@@ -37,6 +37,73 @@ pub fn refuse<T>(why: &str) -> R<T> {
     Err(Refusal(why.to_owned()))
 }
 
+thread_local! {
+    /// What the build's operations removed under the resolution and warned of
+    /// (`WarningKind::FeatureRemoved`), each with the bounds its result records: read when the
+    /// answer is empty, so that an empty answer the kernel warned of says so.
+    static REMOVALS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A finished operation's result: its body, any removal warnings it gave kept for the reply.
+pub trait Finished {
+    fn body(self) -> Brep;
+}
+
+/// `body`, `warnings`' `FeatureRemoved` ones kept with the bounds it records (`Brep::removed`).
+fn keep(warnings: &[scx_brep::op::Warning], body: Brep) -> Brep {
+    let warned: Vec<String> = warnings
+        .iter()
+        .filter_map(|w| match w.kind {
+            scx_brep::op::WarningKind::FeatureRemoved { how } => {
+                Some(format!("FeatureRemoved {how:?} on {:?}", w.entity))
+            }
+            _ => None,
+        })
+        .collect();
+    if !warned.is_empty() {
+        let bounds: Vec<String> = body
+            .removed()
+            .iter()
+            .map(|r| format!("{:?} area {:.3e} mm2, volume bound {:.3e} mm3", r.how, r.area, r.bound))
+            .collect();
+        let bounds =
+            if bounds.is_empty() { "no record on the result".to_owned() } else { bounds.join(", ") };
+        REMOVALS.with(|r| r.borrow_mut().push(format!("{}; removed: {bounds}", warned.join(", "))));
+    }
+    body
+}
+
+/// An operation's result: its report's warnings are kept.
+impl<C> Finished for scx_brep::op::Done<C> {
+    fn body(self) -> Brep {
+        keep(&self.report.warnings, self.body)
+    }
+}
+
+/// A swept solid's result: the warnings of the union of its pieces are kept.
+impl Finished for scx_make::Swept {
+    fn body(self) -> Brep {
+        keep(&self.warnings, self.body)
+    }
+}
+
+/// A maker's result: it has no report.
+impl<F> Finished for scx_make::Made<F> {
+    fn body(self) -> Brep {
+        self.body
+    }
+}
+
+/// The body of a finished operation, its removal warnings kept for the reply.
+pub fn kept(done: impl Finished) -> Brep {
+    done.body()
+}
+
+/// The removal warnings the build's operations gave, in order (`kept`).
+pub fn removals() -> Vec<String> {
+    REMOVALS.with(|r| r.borrow().clone())
+}
+
 /// The document every body is finished under: scx's standard one.
 pub fn doc() -> Document {
     Document::default()
@@ -98,17 +165,17 @@ pub fn made<T>(f: impl FnOnce(&mut Cx<'_>) -> R<T>) -> R<T> {
 /// The box from corner `lo` to corner `hi`, axis-aligned.
 pub fn boxed(lo: [f64; 3], hi: [f64; 3]) -> R<Brep> {
     let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    Ok(with_cx(|cx| scx_make::block(&at(lo), size.map(mm), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::block(&at(lo), size.map(mm), cx))?))
 }
 
 /// The block of `size` in the frame's coordinates, `[0, sx] x [0, sy] x [0, sz]`.
 pub fn block_in(f: &Frame, size: [f64; 3]) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::block(f, size.map(mm), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::block(f, size.map(mm), cx))?))
 }
 
 /// The cylinder of radius `r` from `base` along `dir` for `h`.
 pub fn cyl(base: [f64; 3], dir: [f64; 3], r: f64, h: f64) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::cylinder(&axis(base, dir)?, mm(r), mm(h), cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::cylinder(&axis(base, dir)?, mm(r), mm(h), cx)?))?))
 }
 
 /// The cylinder of radius `r` about the line parallel to z through `(x, y)`, from `z0` to `z1`.
@@ -125,17 +192,17 @@ pub fn cyl_between(a: [f64; 3], b: [f64; 3], r: f64) -> R<Brep> {
 
 /// The ball of radius `r` about `c`.
 pub fn ball(c: [f64; 3], r: f64) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::sphere(&at(c), mm(r), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::sphere(&at(c), mm(r), cx))?))
 }
 
 /// The cone (or frustum) from radius `r0` at `base` to `r1` at `h` along `dir`.
 pub fn cone(base: [f64; 3], dir: [f64; 3], r0: f64, r1: f64, h: f64) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::cone(&axis(base, dir)?, [mm(r0), mm(r1)], mm(h), cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::cone(&axis(base, dir)?, [mm(r0), mm(r1)], mm(h), cx)?))?))
 }
 
 /// The torus about `c` with axis `dir`, radii `major` and `minor`.
 pub fn torus(c: [f64; 3], dir: [f64; 3], major: f64, minor: f64) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::torus(&axis(c, dir)?, mm(major), mm(minor), cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::torus(&axis(c, dir)?, mm(major), mm(minor), cx)?))?))
 }
 
 // ---- profiles ----
@@ -162,7 +229,7 @@ pub fn region(outer: Vec<Segment>, holes: Vec<Vec<Segment>>) -> R<Region> {
 
 /// The region extruded along the frame's z from `z0` to `z1`.
 pub fn extrude(region: &Region, f: &Frame, z0: f64, z1: f64) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::extrude(region, f, scx_make::Span::new(mm(z0), mm(z1)), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::extrude(region, f, scx_make::Span::new(mm(z0), mm(z1)), cx))?))
 }
 
 /// The region (in the frame's xy plane) turned about the frame's z axis: whole, or from `from`
@@ -172,13 +239,13 @@ pub fn revolve(region: &Region, f: &Frame, turn: Option<(f64, f64)>) -> R<Brep> 
         None => scx_make::Turn::Full,
         Some((from, to)) => scx_make::Turn::Partial { from, to },
     };
-    Ok(with_cx(|cx| scx_make::revolve(region, f, turn, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::revolve(region, f, turn, cx))?))
 }
 
 // ---- Booleans ----
 
 pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp) -> R<Brep> {
-    Ok(with_cx(|cx| scx_boolean::boolean(a, b, op, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_boolean::boolean(a, b, op, cx))?))
 }
 
 pub fn union(a: &Brep, b: &Brep) -> R<Brep> {
@@ -196,7 +263,7 @@ pub fn common(a: &Brep, b: &Brep) -> R<Brep> {
 /// `first` combined with each of `rest` by `op`, in one call.
 pub fn boolean_all(first: &Brep, rest: &[Brep], op: BooleanOp) -> R<Brep> {
     let rest: Vec<&Brep> = rest.iter().collect();
-    Ok(with_cx(|cx| scx_boolean::boolean_all(first, &rest, op, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_boolean::boolean_all(first, &rest, op, cx))?))
 }
 
 // ---- blends ----
@@ -229,7 +296,7 @@ pub fn round(edges: Vec<EdgeId>, r: f64) -> scx_blend::BlendAsk {
 
 /// One `scx_blend::blend` call over every ask.
 pub fn blend(body: &Brep, asks: &[scx_blend::BlendAsk]) -> R<Brep> {
-    Ok(with_cx(|cx| scx_blend::blend(body, asks, cx))?.done.body)
+    Ok(kept(with_cx(|cx| scx_blend::blend(body, asks, cx))?.done))
 }
 
 // ---- finding entities by where they lie ----

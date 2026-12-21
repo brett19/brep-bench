@@ -33,7 +33,7 @@ pub fn path(pieces: &[Piece]) -> R<scx_make::Path> {
 /// `region`, drawn in `plane`'s xy plane (its origin the path's start, its z the start's
 /// tangent), swept along `pieces` by `frame`.
 pub fn sweep_by(region: &Region, plane: &Frame, pieces: &[Piece], frame: PathFrame) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::sweep(region, plane, &path(pieces)?, &frame, cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::sweep(region, plane, &path(pieces)?, &frame, cx)?))?))
 }
 
 /// The plain sweep: square to the path, no twist, no scale.
@@ -48,8 +48,7 @@ pub fn section(f: Frame, segs: Vec<Segment>) -> Section {
 }
 
 pub fn loft(sections: &[Section]) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::loft::loft(sections, &Loft::new(), cx))?
-        .body)
+    Ok(kept(with_cx(|cx| scx_make::loft::loft(sections, &Loft::new(), cx))?))
 }
 
 pub fn tol(mm_: f64) -> R<Accuracy> {
@@ -120,7 +119,7 @@ pub fn cubics(c: &NurbsCurve<3>) -> R<Vec<[[f64; 3]; 4]>> {
 
 /// The flat sheet of the loop `segs` in `f`'s xy plane.
 pub fn flat(f: &Frame, segs: Vec<Segment>) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::sheet(&[region(segs, vec![])?], f, cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::sheet(&[region(segs, vec![])?], f, cx)?))?))
 }
 
 /// The flat polygon through the points `pts` (in one plane), in order.
@@ -140,13 +139,13 @@ pub fn flat_polygon(pts: &[[f64; 3]]) -> R<Brep> {
 
 /// The face of `s` over its whole domain, as a sheet.
 pub fn nurbs_face(s: NurbsSurface<3>) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::nurbs_sheet(s, None, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::nurbs_sheet(s, None, cx))?))
 }
 
 /// The sheets stitched into one closed solid.
 pub fn stitched(sheets: &[Brep]) -> R<Brep> {
     let refs: Vec<&Brep> = sheets.iter().collect();
-    Ok(with_cx(|cx| scx_stitch::stitch(&refs, scx_stitch::Want::Solid, cx))?.done.body)
+    Ok(kept(with_cx(|cx| scx_stitch::stitch(&refs, scx_stitch::Want::Solid, cx))?.done))
 }
 
 /// The upright flat side between the curve `c` (in a vertical plane) and the plane z = `base`. A non-rational curve of degree 3 or less bounds a
@@ -234,5 +233,5 @@ pub fn block_replaced(top: NurbsSurface<3>) -> R<Brep> {
     let block = boxed([lo[0], lo[1], 0.0], [hi[0], hi[1], mid[2]])?;
     let face = face_at(&block, [mid[0], mid[1], mid[2]])?;
     let s = scx_surface::Surface::Nurbs(std::sync::Arc::new(top));
-    Ok(with_cx(|cx| scx_local::replace_faces(&block, &[(face, s)], cx))?.body)
+    Ok(kept(with_cx(|cx| scx_local::replace_faces(&block, &[(face, s)], cx))?))
 }

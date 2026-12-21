@@ -106,7 +106,7 @@ pub fn faces_at(body: &Brep, pts: &[[f64; 3]]) -> R<Vec<FaceId>> {
 /// `body` shelled to thickness `t` (negative: inward), opened at the faces through `open`.
 pub fn shell(body: &Brep, open: &[[f64; 3]], t: f64, join: Join) -> R<Brep> {
     let open = faces_at(body, open)?;
-    Ok(with_cx(|cx| scx_offset::shell(body, &open, mm(t), join, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_offset::shell(body, &open, mm(t), join, cx))?))
 }
 
 /// `body` with the faces through `pts` drafted `deg` degrees about the plane z = `z0`, the pull
@@ -117,7 +117,7 @@ pub fn draft(body: &Brep, pts: &[[f64; 3]], z0: f64, deg: f64, down: bool) -> R<
     let pull = v3([0.0, 0.0, if down { -1.0 } else { 1.0 }])
         .normalized()
         .ok_or_else(|| Refusal("no pull".into()))?;
-    Ok(with_cx(|cx| scx_local::draft_faces(body, &faces, &plane, pull, deg.to_radians(), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_local::draft_faces(body, &faces, &plane, pull, deg.to_radians(), cx))?))
 }
 
 /// The midpoints of a closed polygon's sides, at height `z`.

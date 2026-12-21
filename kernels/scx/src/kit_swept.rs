@@ -98,17 +98,17 @@ pub fn with_big_cx<T>(f: impl FnOnce(&mut Cx<'_>) -> T) -> T {
 
 /// The solid `body` fills as it moves by `motion` (`scx_make::sweep_solid`).
 pub fn swept(body: &Brep, motion: Motion) -> R<Brep> {
-    Ok(with_big_cx(|cx| scx_make::sweep_solid(body, &motion, cx))?.body)
+    Ok(kept(with_big_cx(|cx| scx_make::sweep_solid(body, &motion, cx))?))
 }
 
 /// The solid `body` fills as it runs the pieces one after another (`scx_make::sweep_solid_pieces`).
 pub fn swept_pieces(body: &Brep, pieces: &[Motion]) -> R<Brep> {
-    Ok(with_big_cx(|cx| scx_make::sweep_solid_pieces(body, pieces, cx))?.body)
+    Ok(kept(with_big_cx(|cx| scx_make::sweep_solid_pieces(body, pieces, cx))?))
 }
 
 /// `target` less `tool`, with the large budget.
 pub fn cut_big(target: &Brep, tool: &Brep) -> R<Brep> {
-    Ok(with_big_cx(|cx| scx_boolean::boolean(target, tool, BooleanOp::Subtract, cx))?.body)
+    Ok(kept(with_big_cx(|cx| scx_boolean::boolean(target, tool, BooleanOp::Subtract, cx))?))
 }
 
 // ---- profiles in (radius, height), turned about the world's z axis ----

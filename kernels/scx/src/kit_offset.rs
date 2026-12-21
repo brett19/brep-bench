@@ -110,7 +110,7 @@ pub fn with_big_cx<T>(f: impl FnOnce(&mut Cx<'_>) -> T) -> T {
 /// Every face of `body` moved `d` away from the material (negative: into it), joined by `join`.
 pub fn offset_all(body: &Brep, d: f64, join: Join) -> R<Brep> {
     let asks: Vec<_> = body.faces().map(|f| (f.id(), mm(d))).collect();
-    Ok(with_big_cx(|cx| scx_offset::offset_faces(body, &asks, join, cx))?.body)
+    Ok(kept(with_big_cx(|cx| scx_offset::offset_faces(body, &asks, join, cx))?))
 }
 
 /// The grown solid with rounded edges (every point within `d`), or the shrunk one (`d` < 0).
@@ -132,7 +132,7 @@ pub fn fr(o: [f64; 3], z: [f64; 3], x: [f64; 3]) -> R<Frame> {
 
 /// The flat sheet of the region drawn in the frame's xy plane.
 pub fn plane_sheet(f: &Frame, outer: Vec<Segment>, holes: Vec<Vec<Segment>>) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::sheet(&[region(outer, holes)?], f, cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::sheet(&[region(outer, holes)?], f, cx)?))?))
 }
 
 /// The rectangle `[0, w] x [0, h]` in the frame's xy plane, as a sheet.
@@ -144,18 +144,18 @@ pub fn rect_sheet(f: &Frame, w: f64, h: f64) -> R<Brep> {
 pub fn face_sheet(s: scx_surface::Surface, u0: f64, v0: f64, u1: f64, v1: f64) -> R<Brep> {
     let b = scx_num::extent2d::Extent2d::from_bounds(u0, v0, u1, v1)
         .ok_or_else(|| Refusal("empty parameter box".into()))?;
-    Ok(with_cx(|cx| scx_make::face(&s, &scx_make::Bound::Box(b), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::face(&s, &scx_make::Bound::Box(b), cx))?))
 }
 
 /// The sheets stitched into one along their shared edges.
 pub fn stitched(parts: &[Brep]) -> R<Brep> {
     let refs: Vec<&Brep> = parts.iter().collect();
-    Ok(with_big_cx(|cx| scx_stitch::stitch(&refs, scx_stitch::Want::Sheets, cx))?.done.body)
+    Ok(kept(with_big_cx(|cx| scx_stitch::stitch(&refs, scx_stitch::Want::Sheets, cx))?.done))
 }
 
 /// The sheet thickened `how`, sharp edges joined by `join`.
 pub fn thick(sheet: &Brep, how: Thicken, join: Join) -> R<Brep> {
-    Ok(with_big_cx(|cx| scx_offset::thicken(sheet, how, join, cx))?.body)
+    Ok(kept(with_big_cx(|cx| scx_offset::thicken(sheet, how, join, cx))?))
 }
 
 /// `t` thick on the side of the sheet where `p` is.
@@ -265,7 +265,7 @@ pub fn spheroid_section(a: f64, c: f64) -> Vec<Segment> {
 /// of its middle as a closed cavity.
 pub fn cube_with_cavity() -> R<Brep> {
     let cavity = region(spheroid_section(6.0, 3.0), vec![])?;
-    Ok(with_cx(|cx| scx_make::block_with_cavity(&at([-10.0; 3]), [mm(20.0); 3], &cavity, &xz(), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::block_with_cavity(&at([-10.0; 3]), [mm(20.0); 3], &cavity, &xz(), cx))?))
 }
 
 /// The plate (radius 8, z -2..0) joined with `boss`, the concave circle where the boss meets
@@ -308,7 +308,7 @@ pub fn nurbs_ball(r: f64) -> R<Brep> {
     let u = KnotVector::new(2, vec![0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0])?;
     let v = KnotVector::new(2, vec![0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0])?;
     let s = NurbsSurface::new(u, v, Net::new(9, 5, points)?, Some(Net::new(9, 5, weights)?))?;
-    Ok(with_cx(|cx| scx_make::nurbs_solid(s, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::nurbs_solid(s, cx))?))
 }
 
 // ---- sheets several thicken cases share ----

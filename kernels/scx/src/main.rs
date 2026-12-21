@@ -194,6 +194,12 @@ fn timed(reply: &Value, seconds: f64) -> String {
 fn answer(build: Build, out: &str, out_step: Option<&str>) -> R<Value> {
     let body = build()?;
     if body.faces().len() == 0 {
+        // an empty answer the kernel warned of (a feature thinner than the resolution removed):
+        // it declined to give a solid, and says why
+        let removals = kit::removals();
+        if !removals.is_empty() {
+            return Err(Refusal(format!("removed, warned: {}", removals.join("; "))));
+        }
         // the kernel's answer is empty: no triangles, and the measures of nothing
         std::fs::write(out, stl(None)).expect("the STL file writes");
         let mut reply = json!({"status": "ok", "volume": 0.0, "area": 0.0, "faces": {},

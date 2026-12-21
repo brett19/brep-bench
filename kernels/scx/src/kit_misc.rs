@@ -28,12 +28,12 @@ pub fn slid(body: &Brep, v: [f64; 3]) -> R<Brep> {
 /// The ball of radius `r` about `c`, its poles on the line through `c` along `z` and its seam
 /// in the half plane of `x`.
 pub fn ball_on(c: [f64; 3], z: [f64; 3], x: [f64; 3], r: f64) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::sphere(&frame(c, z, x)?, mm(r), cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::sphere(&frame(c, z, x)?, mm(r), cx)?))?))
 }
 
 /// The cylinder of radius `r` from `base` along `z` for `h`, its seam on the side of `x`.
 pub fn cyl_on(base: [f64; 3], z: [f64; 3], x: [f64; 3], r: f64, h: f64) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::cylinder(&frame(base, z, x)?, mm(r), mm(h), cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::cylinder(&frame(base, z, x)?, mm(r), mm(h), cx)?))?))
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -55,12 +55,12 @@ pub fn revolve_about(region: &Region, o: [f64; 3], axis: [f64; 3], x: [f64; 3], 
 
 /// The solid `body` fills as it moves by `motion` (scx's sweep of a solid).
 pub fn sweep_body(body: &Brep, motion: &Motion) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::sweep_solid(body, motion, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::sweep_solid(body, motion, cx))?))
 }
 
 /// The solid `body` fills as it runs the pieces one after another.
 pub fn sweep_pieces(body: &Brep, pieces: &[Motion]) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::sweep_solid_pieces(body, pieces, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::sweep_solid_pieces(body, pieces, cx))?))
 }
 
 /// A screw about the line through `o` along `axis`, by `deg` degrees, rising `pitch` a turn.
@@ -111,7 +111,7 @@ pub fn solid_region(outer: Vec<Segment>) -> R<Region> {
 pub fn grown(body: &Brep, d: f64, round: bool) -> R<Brep> {
     let asks: Vec<_> = body.faces().map(|f| (f.id(), mm(d))).collect();
     let join = if round { scx_offset::Join::Round } else { scx_offset::Join::Extend };
-    Ok(with_budget(|cx| scx_offset::offset_faces(body, &asks, join, cx))?.body)
+    Ok(kept(with_budget(|cx| scx_offset::offset_faces(body, &asks, join, cx))?))
 }
 
 /// Runs `f` with an operation context whose work budget is a billion steps, for the long
@@ -215,13 +215,13 @@ pub fn nurbs_ball(s: [f64; 3]) -> R<scx_nurbs_surface::NurbsSurface<3>> {
 
 /// The solid bounded by the one face of a NURBS surface closed in u with a pole at each end of v.
 pub fn nurbs_solid(s: scx_nurbs_surface::NurbsSurface<3>) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::nurbs_solid(s, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::nurbs_solid(s, cx))?))
 }
 
 /// `body` with its face `f` given the surface `s`, the body closed around it (scx's
 /// replace_faces).
 pub fn replace(body: &Brep, f: FaceId, s: scx_surface::Surface) -> R<Brep> {
-    Ok(with_budget(|cx| scx_local::replace_faces(body, &[(f, s)], cx))?.body)
+    Ok(kept(with_budget(|cx| scx_local::replace_faces(body, &[(f, s)], cx))?))
 }
 
 /// The NURBS surface as a scx surface.
@@ -252,12 +252,12 @@ pub fn saddle_drum() -> R<Brep> {
 
 /// The sheets stitched into a solid (scx's stitch).
 pub fn stitched(sheets: &[&Brep]) -> R<Brep> {
-    Ok(with_budget(|cx| scx_stitch::stitch(sheets, scx_stitch::Want::Solid, cx))?.done.body)
+    Ok(kept(with_budget(|cx| scx_stitch::stitch(sheets, scx_stitch::Want::Solid, cx))?.done))
 }
 
 /// The flat sheet of `region` in the frame's plane, its front along the frame's z.
 pub fn flat(region: &Region, f: &Frame) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::sheet(std::slice::from_ref(region), f, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::sheet(std::slice::from_ref(region), f, cx))?))
 }
 
 /// The rational quadratic circle's nine control points (unit radius) and weights, round from +x.
@@ -309,7 +309,7 @@ pub fn twisted_drum(r: f64, h: f64) -> R<Brep> {
 /// screw).
 pub fn screwed(region: &Region, pitch: f64, turns: f64) -> R<Brep> {
     let motion = scx_make::Screw { pitch, turns, law: vec![] };
-    Ok(with_cx(|cx| scx_make::screw(region, &xz(), scx_make::ScrewAxis::of(&xz()), &motion, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::screw(region, &xz(), scx_make::ScrewAxis::of(&xz()), &motion, cx))?))
 }
 
 /// The thread ridge whose section in each half plane is the trapezoid between the radii `r0`
@@ -346,8 +346,8 @@ pub fn machined(stock: &Brep, tool: &dyn Fn([f64; 3]) -> R<Brep>, start: [f64; 3
                 (turn_motion([centre[0], centre[1], 0.0], [0.0, 0.0, 1.0], deg), p)
             }
         };
-        let swept = with_budget(|cx| scx_make::sweep_solid(&tool(tip)?, &motion, cx).map_err(|e| Refusal(format!("move {k} ({m:?}): {e}"))))?.body;
-        stock = with_budget(|cx| scx_boolean::boolean(&stock, &swept, BooleanOp::Subtract, cx)).map_err(|e| Refusal(format!("cut of move {k}: {e}")))?.body;
+        let swept = kept(with_budget(|cx| scx_make::sweep_solid(&tool(tip)?, &motion, cx).map_err(|e| Refusal(format!("move {k} ({m:?}): {e}"))))?);
+        stock = kept(with_budget(|cx| scx_boolean::boolean(&stock, &swept, BooleanOp::Subtract, cx)).map_err(|e| Refusal(format!("cut of move {k}: {e}")))?);
         tip = next;
     }
     Ok(stock)
@@ -366,8 +366,8 @@ pub fn turned_tool(section: &Region, tip: [f64; 3]) -> R<Brep> {
 pub fn machined_posed(stock: &Brep, tool: &dyn Fn([f64; 3], [f64; 3]) -> R<Brep>, tip: [f64; 3], axis: [f64; 3], motions: &[Motion]) -> R<Brep> {
     let (mut stock, mut tip, mut axis) = (stock.clone(), p3(tip), v3(axis));
     for (k, m) in motions.iter().enumerate() {
-        let swept = with_budget(|cx| scx_make::sweep_solid(&tool(pt(tip), [axis.x, axis.y, axis.z])?, m, cx).map_err(|e| Refusal(format!("motion {k} ({m:?}): {e}"))))?.body;
-        stock = with_budget(|cx| scx_boolean::boolean(&stock, &swept, BooleanOp::Subtract, cx)).map_err(|e| Refusal(format!("cut of motion {k}: {e}")))?.body;
+        let swept = kept(with_budget(|cx| scx_make::sweep_solid(&tool(pt(tip), [axis.x, axis.y, axis.z])?, m, cx).map_err(|e| Refusal(format!("motion {k} ({m:?}): {e}"))))?);
+        stock = kept(with_budget(|cx| scx_boolean::boolean(&stock, &swept, BooleanOp::Subtract, cx)).map_err(|e| Refusal(format!("cut of motion {k}: {e}")))?);
         let a = end_of(m)?;
         (tip, axis) = (a.apply(tip), a.apply_vec(axis));
     }

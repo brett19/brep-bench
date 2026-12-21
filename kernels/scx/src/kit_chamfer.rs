@@ -16,7 +16,7 @@ pub fn ask(edges: Vec<EdgeId>, c: Chamfer) -> BlendAsk {
 pub fn blend_corner(body: &Brep, asks: &[BlendAsk], facet: bool) -> R<Brep> {
     let mut opts = BlendOptions::default();
     opts.chamfer_corner = if facet { ChamferCorner::Facet } else { ChamferCorner::Mitre };
-    Ok(with_cx(|cx| scx_blend::blend_with(body, asks, &opts, cx))?.done.body)
+    Ok(kept(with_cx(|cx| scx_blend::blend_with(body, asks, &opts, cx))?.done))
 }
 
 /// `edges` chamfered `first` back along the face through `on` and `second` along the other.
@@ -69,7 +69,7 @@ pub fn ellipse(x: f64, y: f64, a: f64, b: f64) -> Vec<Segment> {
 /// counter-clockwise seen from outside.
 pub fn polyhedron(corners: &[[f64; 3]], rings: &[&[usize]]) -> R<Brep> {
     let pts: Vec<Point3> = corners.iter().map(|c| p3(*c)).collect();
-    Ok(with_cx(|cx| scx_make::polyhedron(&pts, rings, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::polyhedron(&pts, rings, cx))?))
 }
 
 /// The octahedron `|x| + |y| + |z| <= a`.

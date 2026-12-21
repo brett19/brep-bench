@@ -95,7 +95,7 @@ pub fn xz_prism(pts: &[[f64; 2]], y0: f64, h: f64) -> R<Brep> {
 /// outside.
 pub fn polyhedron(corners: &[[f64; 3]], rings: &[Vec<usize>]) -> R<Brep> {
     let pts: Vec<Point3> = corners.iter().map(|c| p3(*c)).collect();
-    Ok(with_cx(|cx| scx_make::polyhedron(&pts, rings, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::polyhedron(&pts, rings, cx))?))
 }
 
 // ---- picking ----
@@ -192,12 +192,12 @@ pub fn upright(o: [f64; 3], along: [f64; 3]) -> R<Frame> {
 
 /// The flat sheet of the region bounded by `outer`, in the frame's xy plane.
 pub fn flat(outer: Vec<Segment>, f: &Frame) -> R<Brep> {
-    Ok(made(|cx| Ok(scx_make::sheet(&[region(outer, vec![])?], f, cx)?))?.body)
+    Ok(kept(made(|cx| Ok(scx_make::sheet(&[region(outer, vec![])?], f, cx)?))?))
 }
 
 /// The sheets sewn into one closed solid by scx's stitch.
 pub fn stitch(sheets: &[&Brep]) -> R<Brep> {
-    Ok(with_cx(|cx| scx_stitch::stitch(sheets, scx_stitch::Want::Solid, cx))?.done.body)
+    Ok(kept(with_cx(|cx| scx_stitch::stitch(sheets, scx_stitch::Want::Solid, cx))?.done))
 }
 
 /// The polynomial B\u{e9}zier curve on `points`, as a NURBS.
@@ -215,7 +215,7 @@ pub fn side(points: &[[f64; 3]]) -> R<scx_make::PatchSide> {
 
 /// The bilinearly blended Coons patch of four sides meeting end to end, as a sheet.
 pub fn coons(sides: [scx_make::PatchSide; 4]) -> R<Brep> {
-    Ok(with_cx(|cx| scx_make::coons(&sides, cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::coons(&sides, cx))?))
 }
 
 /// The NURBS surface of degrees `du` (rows) and `dv` (columns) on knots `ku`, `kv`, its
@@ -240,5 +240,5 @@ pub fn nurbs_surface(
 /// The face of `s` over the box `[u0, u1] x [v0, v1]` of its parameters, as a sheet.
 pub fn nurbs_face(s: &scx_nurbs_surface::NurbsSurface<3>, u: [f64; 2], v: [f64; 2]) -> R<Brep> {
     let b = scx_num::extent2d::Extent2d::from_bounds(u[0], v[0], u[1], v[1]).ok_or_else(|| Refusal("no box".into()))?;
-    Ok(with_cx(|cx| scx_make::nurbs_sheet(s.clone(), Some(&scx_make::Bound::Box(b)), cx))?.body)
+    Ok(kept(with_cx(|cx| scx_make::nurbs_sheet(s.clone(), Some(&scx_make::Bound::Box(b)), cx))?))
 }
