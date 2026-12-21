@@ -24,6 +24,6 @@ pub fn build() -> R<Brep> {
             rings.push(vec![4 * k + j, 4 * k + j1, 4 * (k + 1) + j1, 4 * (k + 1) + j]);
         }
     }
-    let bar = scx_make::polyhedron(&corners, &rings, &doc())?.body;
+    let bar = with_cx(|cx| scx_make::polyhedron(&corners, &rings, cx))?.body;
     cut_big(&ring_sector(1.0, 60.0)?, &z_turn_swept(&bar, -140.0, 140.0)?)
 }

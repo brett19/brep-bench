@@ -11,7 +11,7 @@ pub fn build() -> R<Brep> {
     let k15: Vec<f64> = [vec![0.0; 16], vec![1.0; 16]].concat();
     let k1 = vec![0.0, 0.0, 1.0, 1.0];
     let sheet = |deg: [usize; 2], kv: Vec<f64>, rows: usize, pts: Vec<[f64; 3]>| -> R<Brep> {
-        Ok(scx_make::nurbs_sheet(nurbs_surface(deg, k15.clone(), kv, rows, pts, None)?, None, &doc())?.body)
+        Ok(made(|cx| Ok(scx_make::nurbs_sheet(nurbs_surface(deg, k15.clone(), kv, rows, pts, None)?, None, cx)?))?.body)
     };
     let grid = |f: &dyn Fn(usize, usize) -> [f64; 3]| (0..16).flat_map(|i| (0..16).map(move |j| (i, j))).map(|(i, j)| f(i, j)).collect::<Vec<_>>();
     let top = sheet([15, 15], k15.clone(), 16, grid(&|i, j| [g(i), g(j), z(i, j)]))?;

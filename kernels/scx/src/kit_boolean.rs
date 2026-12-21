@@ -6,17 +6,17 @@ use crate::kit::*;
 /// The ball of radius `r` about the frame's origin, its poles on the frame's z axis and its seam
 /// the meridian through the frame's x axis.
 pub fn ball_in(f: &Frame, r: f64) -> R<Brep> {
-    Ok(scx_make::sphere(f, mm(r), &doc())?.body)
+    Ok(with_cx(|cx| scx_make::sphere(f, mm(r), cx))?.body)
 }
 
 /// The cylinder of radius `r` up the frame's z axis for `h`, its seam on the frame's x axis.
 pub fn cyl_in(f: &Frame, r: f64, h: f64) -> R<Brep> {
-    Ok(scx_make::cylinder(f, mm(r), mm(h), &doc())?.body)
+    Ok(with_cx(|cx| scx_make::cylinder(f, mm(r), mm(h), cx))?.body)
 }
 
 /// The torus about the frame's z axis, its section's seam the meridian through the frame's x axis.
 pub fn torus_in(f: &Frame, major: f64, minor: f64) -> R<Brep> {
-    Ok(scx_make::torus(f, mm(major), mm(minor), &doc())?.body)
+    Ok(with_cx(|cx| scx_make::torus(f, mm(major), mm(minor), cx))?.body)
 }
 
 /// `v` scaled to length 1.

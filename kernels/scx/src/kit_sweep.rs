@@ -33,7 +33,7 @@ pub fn path(pieces: &[Piece]) -> R<scx_make::Path> {
 /// `region`, drawn in `plane`'s xy plane (its origin the path's start, its z the start's
 /// tangent), swept along `pieces` by `frame`.
 pub fn sweep_by(region: &Region, plane: &Frame, pieces: &[Piece], frame: PathFrame) -> R<Brep> {
-    Ok(scx_make::sweep(region, plane, &path(pieces)?, &frame, &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::sweep(region, plane, &path(pieces)?, &frame, cx)?))?.body)
 }
 
 /// The plain sweep: square to the path, no twist, no scale.
@@ -48,7 +48,7 @@ pub fn section(f: Frame, segs: Vec<Segment>) -> Section {
 }
 
 pub fn loft(sections: &[Section]) -> R<Brep> {
-    Ok(scx_make::loft::loft(sections, &Loft::new(), &doc(), &mut Budget::unlimited(), &Stop::new())?
+    Ok(with_cx(|cx| scx_make::loft::loft(sections, &Loft::new(), cx))?
         .body)
 }
 
@@ -120,7 +120,7 @@ pub fn cubics(c: &NurbsCurve<3>) -> R<Vec<[[f64; 3]; 4]>> {
 
 /// The flat sheet of the loop `segs` in `f`'s xy plane.
 pub fn flat(f: &Frame, segs: Vec<Segment>) -> R<Brep> {
-    Ok(scx_make::sheet(&[region(segs, vec![])?], f, &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::sheet(&[region(segs, vec![])?], f, cx)?))?.body)
 }
 
 /// The flat polygon through the points `pts` (in one plane), in order.
@@ -140,7 +140,7 @@ pub fn flat_polygon(pts: &[[f64; 3]]) -> R<Brep> {
 
 /// The face of `s` over its whole domain, as a sheet.
 pub fn nurbs_face(s: NurbsSurface<3>) -> R<Brep> {
-    Ok(scx_make::nurbs_sheet(s, None, &doc())?.body)
+    Ok(with_cx(|cx| scx_make::nurbs_sheet(s, None, cx))?.body)
 }
 
 /// The sheets stitched into one closed solid.

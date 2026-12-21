@@ -33,6 +33,7 @@ mod kit_offset;
 mod kit_shell;
 mod kit_sweep;
 mod kit_swept;
+mod params;
 
 use kit::{Brep, Budget, NoTrace, R, Refusal, Scratch, Settings, Stop};
 
@@ -148,10 +149,10 @@ fn report(body: &Brep, out: &str) -> R<Value> {
 fn step(body: &Brep, path: &str) -> Option<String> {
     let mut opts = scx_step::write::WriteOptions::default();
     opts.validation = None;
-    let bodies = [scx_step::write::Body { name: "scx", body }];
+    let bodies = [scx_step::write::Body::new("scx", body)];
     match kit::with_cx(|cx| scx_step::write::write_bodies("scx", &bodies, &opts, cx)) {
         Ok(written) => {
-            std::fs::write(path, written.text).expect("the STEP file writes");
+            std::fs::write(path, written.into_parts().0.text).expect("the STEP file writes");
             None
         }
         Err(e) => Some(e.to_string()),

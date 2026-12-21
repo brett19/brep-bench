@@ -9,5 +9,5 @@ pub fn build() -> R<Brep> {
 pub fn square_to_round(half: f64, r: f64, h: f64) -> R<Brep> {
     let foot = section(at([0.0; 3]), polygon(&[[-half, -half], [half, -half], [half, half], [-half, half]]));
     let top = section(at([0.0, 0.0, h]), circle(0.0, 0.0, r));
-    Ok(scx_make::loft::loft_hull(&[foot, top], &doc())?.body)
+    Ok(with_cx(|cx| scx_make::loft::loft_hull(&[foot, top], cx))?.body)
 }

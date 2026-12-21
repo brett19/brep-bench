@@ -28,12 +28,12 @@ pub fn slid(body: &Brep, v: [f64; 3]) -> R<Brep> {
 /// The ball of radius `r` about `c`, its poles on the line through `c` along `z` and its seam
 /// in the half plane of `x`.
 pub fn ball_on(c: [f64; 3], z: [f64; 3], x: [f64; 3], r: f64) -> R<Brep> {
-    Ok(scx_make::sphere(&frame(c, z, x)?, mm(r), &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::sphere(&frame(c, z, x)?, mm(r), cx)?))?.body)
 }
 
 /// The cylinder of radius `r` from `base` along `z` for `h`, its seam on the side of `x`.
 pub fn cyl_on(base: [f64; 3], z: [f64; 3], x: [f64; 3], r: f64, h: f64) -> R<Brep> {
-    Ok(scx_make::cylinder(&frame(base, z, x)?, mm(r), mm(h), &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::cylinder(&frame(base, z, x)?, mm(r), mm(h), cx)?))?.body)
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -215,7 +215,7 @@ pub fn nurbs_ball(s: [f64; 3]) -> R<scx_nurbs_surface::NurbsSurface<3>> {
 
 /// The solid bounded by the one face of a NURBS surface closed in u with a pole at each end of v.
 pub fn nurbs_solid(s: scx_nurbs_surface::NurbsSurface<3>) -> R<Brep> {
-    Ok(scx_make::nurbs_solid(s, &doc())?.body)
+    Ok(with_cx(|cx| scx_make::nurbs_solid(s, cx))?.body)
 }
 
 /// `body` with its face `f` given the surface `s`, the body closed around it (scx's
@@ -257,7 +257,7 @@ pub fn stitched(sheets: &[&Brep]) -> R<Brep> {
 
 /// The flat sheet of `region` in the frame's plane, its front along the frame's z.
 pub fn flat(region: &Region, f: &Frame) -> R<Brep> {
-    Ok(scx_make::sheet(std::slice::from_ref(region), f, &doc())?.body)
+    Ok(with_cx(|cx| scx_make::sheet(std::slice::from_ref(region), f, cx))?.body)
 }
 
 /// The rational quadratic circle's nine control points (unit radius) and weights, round from +x.
@@ -308,8 +308,8 @@ pub fn twisted_drum(r: f64, h: f64) -> R<Brep> {
 /// by `turns` whole turns, rising `pitch` a turn, right-handed for a positive pitch (scx's
 /// screw).
 pub fn screwed(region: &Region, pitch: f64, turns: f64) -> R<Brep> {
-    let motion = scx_make::Screw { pitch, turns, law: vec![], walls: scx_make::Walls::Pieces };
-    Ok(scx_make::screw(region, &xz(), scx_make::ScrewAxis::of(&xz()), &motion, &doc())?.body)
+    let motion = scx_make::Screw { pitch, turns, law: vec![] };
+    Ok(with_cx(|cx| scx_make::screw(region, &xz(), scx_make::ScrewAxis::of(&xz()), &motion, cx))?.body)
 }
 
 /// The thread ridge whose section in each half plane is the trapezoid between the radii `r0`

@@ -25,15 +25,14 @@ pub fn twisted(base: &[[f64; 2]], h: f64, turn: f64, scale: f64, steps: usize) -
             Spiral { axis: at([0.0; 3]), radius: [r, r * scale], angle: [a, a + turn], height: [0.0, h] }
         })
         .collect();
-    let made = loft_spirals(
+    let tolerance = tol(2e-5)?;
+    let made = with_cx(|cx| loft_spirals(
         &sections,
         &Loft::new(),
         &spirals,
         RailFit::Scale,
-        tol(2e-5)?,
-        &doc(),
-        &mut Budget::unlimited(),
-        &Stop::new(),
-    )?;
+        tolerance,
+        cx,
+    ))?;
     Ok(made.body)
 }

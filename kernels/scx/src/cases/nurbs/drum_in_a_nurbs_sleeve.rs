@@ -17,7 +17,7 @@ pub fn build() -> R<Brep> {
     let bore = surface(ku, bezier_knots(1)?, &net, Some(&w))?;
     let half = |u0: f64, u1: f64| -> R<Brep> {
         let b = scx_num::extent2d::Extent2d::from_bounds(u0, 0.0, u1, 1.0).ok_or_else(|| Refusal("box".into()))?;
-        Ok(scx_make::nurbs_sheet(bore.clone(), Some(&scx_make::Bound::Box(b)), &doc())?.body)
+        Ok(with_cx(|cx| scx_make::nurbs_sheet(bore.clone(), Some(&scx_make::Bound::Box(b)), cx))?.body)
     };
     let disc = |z: f64| {
         let (top, bottom) = (p2(0.0, 5.0), p2(0.0, -5.0));

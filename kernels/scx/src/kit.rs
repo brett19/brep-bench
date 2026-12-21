@@ -88,22 +88,27 @@ pub fn with_cx<T>(f: impl FnOnce(&mut Cx<'_>) -> T) -> T {
     f(&mut cx)
 }
 
+/// As `with_cx`, for a call whose arguments may themselves be refused.
+pub fn made<T>(f: impl FnOnce(&mut Cx<'_>) -> R<T>) -> R<T> {
+    with_cx(f)
+}
+
 // ---- primitives ----
 
 /// The box from corner `lo` to corner `hi`, axis-aligned.
 pub fn boxed(lo: [f64; 3], hi: [f64; 3]) -> R<Brep> {
     let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    Ok(scx_make::block(&at(lo), size.map(mm), &doc())?.body)
+    Ok(with_cx(|cx| scx_make::block(&at(lo), size.map(mm), cx))?.body)
 }
 
 /// The block of `size` in the frame's coordinates, `[0, sx] x [0, sy] x [0, sz]`.
 pub fn block_in(f: &Frame, size: [f64; 3]) -> R<Brep> {
-    Ok(scx_make::block(f, size.map(mm), &doc())?.body)
+    Ok(with_cx(|cx| scx_make::block(f, size.map(mm), cx))?.body)
 }
 
 /// The cylinder of radius `r` from `base` along `dir` for `h`.
 pub fn cyl(base: [f64; 3], dir: [f64; 3], r: f64, h: f64) -> R<Brep> {
-    Ok(scx_make::cylinder(&axis(base, dir)?, mm(r), mm(h), &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::cylinder(&axis(base, dir)?, mm(r), mm(h), cx)?))?.body)
 }
 
 /// The cylinder of radius `r` about the line parallel to z through `(x, y)`, from `z0` to `z1`.
@@ -120,17 +125,17 @@ pub fn cyl_between(a: [f64; 3], b: [f64; 3], r: f64) -> R<Brep> {
 
 /// The ball of radius `r` about `c`.
 pub fn ball(c: [f64; 3], r: f64) -> R<Brep> {
-    Ok(scx_make::sphere(&at(c), mm(r), &doc())?.body)
+    Ok(with_cx(|cx| scx_make::sphere(&at(c), mm(r), cx))?.body)
 }
 
 /// The cone (or frustum) from radius `r0` at `base` to `r1` at `h` along `dir`.
 pub fn cone(base: [f64; 3], dir: [f64; 3], r0: f64, r1: f64, h: f64) -> R<Brep> {
-    Ok(scx_make::cone(&axis(base, dir)?, [mm(r0), mm(r1)], mm(h), &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::cone(&axis(base, dir)?, [mm(r0), mm(r1)], mm(h), cx)?))?.body)
 }
 
 /// The torus about `c` with axis `dir`, radii `major` and `minor`.
 pub fn torus(c: [f64; 3], dir: [f64; 3], major: f64, minor: f64) -> R<Brep> {
-    Ok(scx_make::torus(&axis(c, dir)?, mm(major), mm(minor), &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::torus(&axis(c, dir)?, mm(major), mm(minor), cx)?))?.body)
 }
 
 // ---- profiles ----
@@ -157,7 +162,7 @@ pub fn region(outer: Vec<Segment>, holes: Vec<Vec<Segment>>) -> R<Region> {
 
 /// The region extruded along the frame's z from `z0` to `z1`.
 pub fn extrude(region: &Region, f: &Frame, z0: f64, z1: f64) -> R<Brep> {
-    Ok(scx_make::extrude(region, f, scx_make::Span::new(mm(z0), mm(z1)), &doc())?.body)
+    Ok(with_cx(|cx| scx_make::extrude(region, f, scx_make::Span::new(mm(z0), mm(z1)), cx))?.body)
 }
 
 /// The region (in the frame's xy plane) turned about the frame's z axis: whole, or from `from`
@@ -167,7 +172,7 @@ pub fn revolve(region: &Region, f: &Frame, turn: Option<(f64, f64)>) -> R<Brep> 
         None => scx_make::Turn::Full,
         Some((from, to)) => scx_make::Turn::Partial { from, to },
     };
-    Ok(scx_make::revolve(region, f, turn, &doc())?.body)
+    Ok(with_cx(|cx| scx_make::revolve(region, f, turn, cx))?.body)
 }
 
 // ---- Booleans ----

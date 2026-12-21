@@ -18,7 +18,7 @@ pub fn nurbs_ball(c: [f64; 3], r: f64) -> R<Brep> {
     let w: Vec<Vec<f64>> = round.iter().map(|(_, a)| meridian.iter().map(|(_, b)| a * b).collect()).collect();
     let ku = knots(2, &[0.0, 0.0, 0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0, 1.0])?;
     let kv = knots(2, &[0.0, 0.0, 0.0, 0.5, 0.5, 1.0, 1.0, 1.0])?;
-    Ok(scx_make::nurbs_solid(surface(ku, kv, &net, Some(&w))?, &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::nurbs_solid(surface(ku, kv, &net, Some(&w))?, cx)?))?.body)
 }
 
 pub fn build() -> R<Brep> {

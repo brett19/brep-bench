@@ -69,7 +69,7 @@ pub fn ellipse(x: f64, y: f64, a: f64, b: f64) -> Vec<Segment> {
 /// counter-clockwise seen from outside.
 pub fn polyhedron(corners: &[[f64; 3]], rings: &[&[usize]]) -> R<Brep> {
     let pts: Vec<Point3> = corners.iter().map(|c| p3(*c)).collect();
-    Ok(scx_make::polyhedron(&pts, rings, &doc())?.body)
+    Ok(with_cx(|cx| scx_make::polyhedron(&pts, rings, cx))?.body)
 }
 
 /// The octahedron `|x| + |y| + |z| <= a`.

@@ -13,6 +13,6 @@ pub fn build() -> R<Brep> {
     ])?;
     let ku = KnotVector::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0])?;
     let kv = KnotVector::new(1, vec![0.0, 0.0, 1.0, 1.0])?;
-    let sheet = scx_make::nurbs_sheet(NurbsSurface::new(ku, kv, net, None)?, None, &doc())?.body;
+    let sheet = made(|cx| Ok(scx_make::nurbs_sheet(NurbsSurface::new(ku, kv, net, None)?, None, cx)?))?.body;
     thick(&sheet, toward([0.0, 5.0, 0.5], 1.0), Join::Extend)
 }

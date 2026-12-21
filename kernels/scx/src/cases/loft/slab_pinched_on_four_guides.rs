@@ -21,15 +21,14 @@ pub fn on_guides(g: [[f64; 3]; 4]) -> R<Brep> {
         polygon(&c)
     };
     let sections = [section(at([0.0, 0.0, g[0][2]]), rectangle(g[0])), section(at([0.0, 0.0, g[3][2]]), rectangle(g[3]))];
-    let made = scx_make::loft::loft_rails(
+    let tolerance = tol(1e-5)?;
+    let made = with_cx(|cx| scx_make::loft::loft_rails(
         &sections,
         &Loft::new(),
         &rails,
         RailFit::Scale,
-        tol(1e-5)?,
-        &doc(),
-        &mut Budget::unlimited(),
-        &Stop::new(),
-    )?;
+        tolerance,
+        cx,
+    ))?;
     Ok(made.body)
 }

@@ -37,3 +37,6 @@
 "offset/box-with-a-spheroidal-cavity-shrunk" = "scx has no ellipsoid: the cavity made by block_with_cavity from the spheroid's turned half-section, not by subtracting an ellipsoid"
 "fillet/spline-boss-rim" = "planar profiles have no B-spline segment: the periodic cubic B-spline drawn as its eight equal cubic Bézier spans"
 "sweep/narrowing-bend" = "a swept profile cannot have a hole here: outside and hole each swept with an end-scale law, then the hole cut out"
+"boolean/meissner-body-round-a-corner" = "a turned off-axis arc is a procedural surface scx does not write: each lemon's arc as a rational quadratic turned as a NURBS surface of revolution; each edge rounded by cutting away the wedge less the lemon"
+"boolean/meissner-body-round-a-face" = "a turned off-axis arc is a procedural surface scx does not write: each lemon's arc as a rational quadratic turned as a NURBS surface of revolution; each edge rounded by cutting away the wedge less the lemon"
+"swept/drum-with-rounded-ends-pushed-through-plate" = "the drum turned from its meridian, each rounded end's corner a quarter circle of radius radius - flat, rather than its rims rounded by a blend (with flat 0 the round would take the whole end)"

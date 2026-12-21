@@ -28,5 +28,5 @@ pub fn build() -> R<Brep> {
     // the frame's z along +y, its x the world's x: the outline's second coordinate is -z
     let fr = frame([0.0; 3], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])?;
     let taper = scx_taper::Taper::new(2f64.to_radians(), scx_taper::Corner::Extend);
-    Ok(scx_taper::extrude(&star, &fr, scx_make::Span::new(mm(0.0), mm(12.0)), taper, &doc())?.body)
+    Ok(with_cx(|cx| scx_taper::extrude(&star, &fr, scx_make::Span::new(mm(0.0), mm(12.0)), taper, cx))?.body)
 }

@@ -7,7 +7,7 @@ type P = [f64; 3];
 fn patch(p: &[[P; 4]; 4]) -> R<Brep> {
     let k = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
     let pts = p.iter().flat_map(|row| row.iter().copied()).collect();
-    Ok(scx_make::nurbs_sheet(nurbs_surface([3, 3], k.clone(), k, 4, pts, None)?, None, &doc())?.body)
+    Ok(made(|cx| Ok(scx_make::nurbs_sheet(nurbs_surface([3, 3], k.clone(), k, 4, pts, None)?, None, cx)?))?.body)
 }
 
 /// The four patches of a ring on the profile (r_i, z_i): the first from +x to -y, the others

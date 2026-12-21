@@ -6,5 +6,5 @@ pub fn build() -> R<Brep> {
     let foot = section(at([0.0; 3]), polygon(&[[-20.0, -20.0], [20.0, -20.0], [20.0, 20.0], [-20.0, 20.0]]));
     let oct = [[6.0, -14.0], [14.0, -6.0], [14.0, 6.0], [6.0, 14.0], [-6.0, 14.0], [-14.0, 6.0], [-14.0, -6.0], [-6.0, -14.0]];
     let top = section(at([0.0, 0.0, 30.0]), polygon(&oct));
-    Ok(scx_make::loft::loft_hull(&[foot, top], &doc())?.body)
+    Ok(with_cx(|cx| scx_make::loft::loft_hull(&[foot, top], cx))?.body)
 }
