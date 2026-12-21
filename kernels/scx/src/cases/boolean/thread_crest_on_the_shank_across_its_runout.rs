@@ -26,7 +26,7 @@ pub fn build() -> R<Brep> {
         vec![],
     )?;
     let motion = scx_make::Screw { pitch: p, turns: 10.0, law: vec![], walls: scx_make::Walls::Pieces };
-    let helix = scx_make::screw(&section, &xz(), &motion, &doc())?.body;
+    let helix = scx_make::screw(&section, &xz(), scx_make::ScrewAxis::of(&xz()), &motion, &doc())?.body;
     let ridge = common(&helix, &zcyl(0.0, 0.0, 5.0, 6.25, 15.625)?)?;
     union(&shank, &ridge)
 }

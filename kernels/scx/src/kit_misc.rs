@@ -309,7 +309,7 @@ pub fn twisted_drum(r: f64, h: f64) -> R<Brep> {
 /// screw).
 pub fn screwed(region: &Region, pitch: f64, turns: f64) -> R<Brep> {
     let motion = scx_make::Screw { pitch, turns, law: vec![], walls: scx_make::Walls::Pieces };
-    Ok(scx_make::screw(region, &xz(), &motion, &doc())?.body)
+    Ok(scx_make::screw(region, &xz(), scx_make::ScrewAxis::of(&xz()), &motion, &doc())?.body)
 }
 
 /// The thread ridge whose section in each half plane is the trapezoid between the radii `r0`

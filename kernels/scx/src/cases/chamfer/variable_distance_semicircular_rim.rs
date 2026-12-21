@@ -16,5 +16,5 @@ pub fn build() -> R<Brep> {
     let from = vertex_at(&body, [0.0, -5.0, 6.0])?;
     let s = 2.0_f64.sqrt();
     let law = scx_blend::EdgeLaw::new(Measure::ChordWidth, LawRound::CrossSection, &[mm(s), mm(2.0 * s)], from)?;
-    blend(&body, &[BlendAsk { edges: rim, size: Size::Law(law), section: Section::Chord }])
+    blend(&body, &[BlendAsk { edges: rim, size: Size::Law(std::sync::Arc::new(law)), section: Section::Chord }])
 }

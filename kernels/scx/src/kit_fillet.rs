@@ -168,7 +168,7 @@ pub fn at_height(body: &Brep, z: f64) -> Vec<EdgeId> {
 pub fn law_round(body: &Brep, edges: Vec<EdgeId>, from: [f64; 3], r0: f64, r1: f64) -> R<BlendAsk> {
     let v = vertex_at(body, from)?;
     let law = EdgeLaw::new(Measure::Radius, LawRound::CrossSection, &[mm(r0), mm(r1)], v)?;
-    Ok(BlendAsk { edges, size: Size::Law(law), section: Section::Circle })
+    Ok(BlendAsk { edges, size: Size::Law(std::sync::Arc::new(law)), section: Section::Circle })
 }
 
 /// A conic blend of `rho` on `edges` between faces square to each other, its feet `feet` from

@@ -18,7 +18,7 @@ pub fn build() -> R<Brep> {
     ])?, 360.0)?;
     let dome = cut(&outer, &cavity)?;
     let disk = region(circle(0.0, 0.0, 3.0), vec![])?;
-    let up_to = scx_features::UpTo { profile: &disk, plane: at([0.0; 3]), reach: 25.0 };
-    let post = with_cx(|cx| scx_features::extrude_to_next(&up_to, &[&dome], cx))?;
+    let up_to = scx_prismatic::UpTo { profile: &disk, plane: at([0.0; 3]), reach: 25.0 };
+    let post = with_cx(|cx| scx_prismatic::extrude_to_next(&up_to, &[&dome], cx))?;
     union(&dome, post.body.body())
 }
