@@ -31,6 +31,8 @@ pub struct Face<'a> {
     /// Gauss's nodes and weights over each whole panel between two breaks, once made.
     whole: Vec<Option<(Vec<f64>, Vec<f64>)>>,
     column: Option<Measures>,
+    /// The area of the box the face's loops span in (u, v).
+    span: f64,
     nodes: Vec<f64>,
     weights: Vec<f64>,
     points: Vec<[f64; 6]>,
@@ -83,7 +85,9 @@ fn panel(
         let turns = (y - x) / (PI / 2.0);
         pymax(1.0, integer(turns, turns.ceil())?)
     } else {
-        1.0
+        // eight panels: one Gauss rule per span is exact for the polynomial measures but not
+        // for the area's |Su x Sv|, a square root, which bends sharply near a pole
+        8.0
     };
     let mut k = 0.0;
     while k < n {
@@ -250,6 +254,13 @@ impl<'a> Face<'a> {
             })
         });
         let singular = s.singular();
+        // the box the loops span in (u, v)
+        let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for q in paths.iter().flatten().flat_map(|p| p.points()) {
+            lo = (pymin(lo.0, q.0), pymin(lo.1, q.1));
+            hi = (pymax(hi.0, q.0), pymax(hi.1, q.1));
+        }
+        let span = if lo.0 <= hi.0 { (hi.0 - lo.0) * (hi.1 - lo.1) } else { 0.0 };
         let mut face = Face {
             index,
             failed,
@@ -264,6 +275,7 @@ impl<'a> Face<'a> {
             cuts: Vec::new(),
             whole: Vec::new(),
             column: None,
+            span,
             nodes: Vec::new(),
             weights: Vec::new(),
             points: Vec::new(),
@@ -283,7 +295,13 @@ impl<'a> Face<'a> {
             // face's must come to (0, |full|]
             let full = self.s.periods()[0].unwrap() * (top - self.vref);
             let a = full.abs();
-            let turns = div(total[0], a)? - 1e-12;
+            // what the loops leave in doubt, nothing or a whole turn, is settled toward the whole
+            // turn by a hair: a face whose loops enclose nothing of the box they span (a seam out
+            // and back, a loop along a pole) is the whole surface, whatever rounding makes their
+            // integral. A face its loops plainly enclose (their integral a good part of their box)
+            // is what they enclose, however small a part of its surface
+            let plain = total[0] > 0.0 && total[0] >= 1e-3 * self.span && total[0] < a / 2.0;
+            let turns = div(total[0], a)? - if plain { 0.0 } else { 1e-12 };
             let k = -integer(turns, turns.floor())? * (if full > 0.0 { 1.0 } else { -1.0 });
             if k > 0.0 && self.seam && by_seam {
                 // the loop runs against the standard: not the rest of the surface (which
@@ -524,7 +542,27 @@ impl<'a> Face<'a> {
                 None => return unsupported(NOT_CONVERGING),
             }
         } else if !halve {
-            if let Some((parted, ha, hb)) = self.parting(path, a, b, hw * went, tol, spent)? {
+            if let Some((parted, ha, hb, pole)) =
+                self.parting(path, a, b, hw * went, tol, spent)?
+            {
+                if pole {
+                    // by a pole the path ends at, where the rate turns about the axis as fast
+                    // as the panel is short (a curve that passes the axis a rounding off,
+                    // `parting`): the parting grows as the panel is halved, and H, read on the
+                    // inverted path, changes with u across the turn, so no mean of it mends
+                    // the rate's integral. The panel is taken along the inverted path alone,
+                    // by `chords`, which is near where one of the surface's rates dies away
+                    let along = hw * went + parted;
+                    match self.chords(path, a, b, along, tol, spent)? {
+                        Some(out) => return Ok(out),
+                        None if depth < 48 => {
+                            let l = self.adaptive(path, a, mid, depth + 1, tol, spent)?;
+                            let r = self.adaptive(path, mid, b, depth + 1, tol, spent)?;
+                            return Ok(std::array::from_fn(|i| l[i] + r[i]));
+                        }
+                        None => {}
+                    }
+                }
                 halve = (0..NM).any(|i| (0.5 * parted * (hb[i] - ha[i])).abs() > tol[i] / 64.0);
                 if halve && depth >= 48 {
                     // halved as far as parameters go and still parted: the inverted path
@@ -565,7 +603,7 @@ impl<'a> Face<'a> {
     /// How far the path the integrand's rate follows and the path its H is read on part over
     /// [a, b], and H at the inverted path's two ends there; None where that is too little to
     /// count, by `tol`. `went` is the rate integrated over [a, b]; the parting is how far the
-    /// inverted path went in u, less that.
+    /// inverted path went in u, less that. And whether either end is a pole the path ends at.
     fn parting(
         &mut self,
         path: &Path,
@@ -574,7 +612,7 @@ impl<'a> Face<'a> {
         went: f64,
         tol: &Measures,
         spent: &mut usize,
-    ) -> R<Option<(f64, Measures, Measures)>> {
+    ) -> R<Option<(f64, Measures, Measures, bool)>> {
         if path.line.is_some() {
             return Ok(None);
         }
@@ -591,12 +629,24 @@ impl<'a> Face<'a> {
         }
         // or rounding's by a pole, where u is an angle about a point the path comes near, and
         // inverting a point there gives its angle no better than the point's own rounding over
-        // how far it is from the pole (|S_u|): it is the rate that is right there
+        // how far it is from the pole (|S_u|): it is the rate that is right there. Not at an end
+        // of the path that is the pole itself: no angle was inverted there, the loop set it to
+        // the direction the path leaves in (loops.rs). A curve that passes the axis a rounding
+        // off (a circle turned about an axis askew of every coordinate plane, and written)
+        // turns half about it at the pole, in no length, and the rate's integral takes
+        // whatever part of that turn its points happen to fall on: the inverted path is right
+        // there
         let [cx, cy, cz] = self.c;
         let reach = self.l + pymax(pymax(cx.abs(), cy.abs()), cz.abs());
-        for p in [pa, pb] {
+        let rounding = 1e3 * f64::EPSILON * reach;
+        let mut pole = false;
+        for (p, t) in [(pa, a), (pb, b)] {
             let (_, su, _) = self.s.ev(p.0, p.1)?;
-            if parted.abs() * norm(su) <= 1e3 * f64::EPSILON * reach {
+            if (t == path.t0 || t == path.t1) && norm(su) <= rounding {
+                pole = true;
+                continue;
+            }
+            if parted.abs() * norm(su) <= rounding {
                 return Ok(None);
             }
         }
@@ -607,7 +657,7 @@ impl<'a> Face<'a> {
         if (0..NM).all(|i| (parted * pymax(ha[i].abs(), hb[i].abs())).abs() <= tol[i]) {
             return Ok(None);
         }
-        Ok(Some((parted, ha, hb)))
+        Ok(Some((parted, ha, hb, pole)))
     }
 
     /// Where a path is at `t`, on the (u, v) plane: its curve's point there inverted onto the
@@ -896,6 +946,7 @@ fn lie(s0: &Arc<Surface>, loops: &[Loop]) -> R<(View, f64, Option<f64>)> {
         .collect();
     // the inner integral from the pole below the face (H is zero along it), to the pole above
     let vref;
+    let mut apart = false;
     if !bounded && sing.len() > 1 {
         // bounded by points alone (a whole sphere): from one pole to the next
         // (on a closed profile, the half from its start, as it was drawn)
@@ -957,7 +1008,37 @@ fn lie(s0: &Arc<Surface>, loops: &[Loop]) -> R<(View, f64, Option<f64>)> {
             (None, Some(a)) => Some(*a),
             (None, None) => None,
         };
-        vref = near.unwrap_or(first.1);
+        // a surface with one pole and no period along the inner parameter (a cone): a face
+        // whose loops wind round it no times in all, and stand clear of the pole, farther
+        // from it than the face is tall, does not hold it, and is measured from where it is, as
+        // a cylinder's is. From the pole, a band of a cone that is all but a cylinder, its apex
+        // many times the model's size away, would be the difference of two columns that long:
+        // nothing but rounding. A face that comes nearer the pole (a sector whose corner is at
+        // the apex only to the file's uncertainty) is measured from it, where H cancels the
+        // noise in the angle's derivative.
+        let wound: f64 = loops
+            .iter()
+            .map(|(_, w)| if transposed { w.1 } else { w.0 })
+            .sum();
+        let clear = sing.len() == 1 && {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for q in paths().flat_map(|p| p.points()) {
+                let v = at(q).1;
+                lo = pymin(lo, v);
+                hi = pymax(hi, v);
+            }
+            let gap = pymin((sing[0] - lo).abs(), (sing[0] - hi).abs());
+            lo <= hi && !(lo <= sing[0] && sing[0] <= hi) && gap > hi - lo
+        };
+        apart = clear && periods[1].is_none() && wound == 0.0;
+        vref = if apart {
+            first.1
+        } else {
+            near.unwrap_or(first.1)
+        };
+    }
+    if apart {
+        return Ok((s, vref, None));
     }
     let top = if bounded && !below.is_empty() && above.first().is_some_and(|a| *a == vref) {
         // the top: the pole on the face's other side (below it)

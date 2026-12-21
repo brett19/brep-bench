@@ -17,8 +17,8 @@ pub const HEIGHTS: [[f64; 4]; 4] = [
 /// row k of poles is `row(k)`, the curve over x at that step round.
 fn net(du: usize, rows: impl Fn(usize) -> [[f64; 3]; 4]) -> Net {
     let clamped = |d: usize| [vec![0.; d + 1], vec![1.; d + 1]].concat();
-    Net { du, dv: 3, uknots: clamped(du), vknots: clamped(3),
-          poles: (0..=du).map(|k| rows(k).to_vec()).collect(), weights: None }
+    Net::of(du, 3, clamped(du), clamped(3),
+          (0..=du).map(|k| rows(k).to_vec()).collect(), None)
 }
 
 pub fn build() -> Result<Brep, String> {
@@ -35,5 +35,5 @@ pub fn build() -> Result<Brep, String> {
         net(1, |k| if k == 0 { row(&edge(0)) } else { row(&floor(0.)) }),
     ];
     // lofted along x from the plane x = 0 to x = 20, capped by them
-    lofted([0., 0., 0.], [1., 0., 0.], [0., SIDE], vec![nets])
+    Ok(lofted([0., 0., 0.], [1., 0., 0.], [0., SIDE], vec![nets])?)
 }

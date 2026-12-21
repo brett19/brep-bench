@@ -1,4 +1,4 @@
-# brep-bench specification, version 1.19
+# brep-bench specification, version 1.23
 
 brep-bench works like Rosetta Code. Each **case** describes a solid in plain words and gives its
 volume and area as closed forms. Each **kernel** has its own **implementation** of each case,
@@ -72,7 +72,8 @@ The description is Markdown, which the case's page renders (`harness/markdown.py
 `$$S(u, v) = \sum_i \sum_j B_i(u) B_j(v) P_{ij}$$` standing alone, which KaTeX typesets as it does
 the closed forms. A dollar meant as a dollar is written `\$`. Plain words and Unicode (πr², x ≤ 3)
 are as good where they read clearly; math is for what they cannot say well, such as sums and
-subscripts.
+subscripts. HTML is not read, and is shown as written, but for the lines that fold a derivation
+("A derivation").
 
 How a description is written:
 
@@ -162,6 +163,31 @@ What a formula may use, written in LaTeX in the case and shown here in plain sym
 - A letter may stand for a set or a line the description has named (K the solid started from, A
   and B two axes), given after the formula or left to the words where they are plain.
 
+### A derivation
+
+After everything else, a description may show how its closed forms are reached, in a part the
+case's page keeps folded until the reader opens it:
+
+```
+<details>
+<summary>Derivation</summary>
+
+The section at height z is the plan grown by ρ, of area A + Pρ + πρ² …
+
+</details>
+```
+
+Those three lines, each alone on its line, are the only HTML a description may use, and they are
+written so because GitHub folds the part as the case's page does. What lies between them is
+Markdown like the rest, a blank line after the summary and one before the end.
+
+It is optional and not graded, and it is no part of the definition: an implementation is built
+from the words above it, which must say everything a builder needs. It is worth writing where the
+closed form is not plain from the description, so that a reader checking the answer need not find
+the argument again; and where a solid near the case's is easily built in its place (a corner closed
+another way), it may give that solid's measures, so that whoever gets them knows which solid they
+have.
+
 ### A reference shape
 
 A case may name a solid instead of describing one: `reference = "benchy.step.gz"` in its header,
@@ -203,6 +229,59 @@ the same run or the last one; elsewhere the challenge is *locked* for that kerne
 missing, whatever files it has, with the case it waits on, and shown so. A run of the required
 case runs the challenge again (`harness/changed.py`). Where the required case's answer is known
 only to a tolerance, the challenge's is known no closer, and its `tolerance` says so.
+
+### A parameterized case
+
+A case may be stated over numbers: a block's sides, a bore's diameter and depth, how far it is
+grown. Its header names them in `[params]`, in order, each with its public value and its range
+(`range = [low, high]`, each bound a formula of the numbers before it, open at both ends unless
+`closed` says `"low"`, `"high"` or `"both"`; a count, of holes or of sides, is a whole number,
+`whole = true`, its range closed at both ends); `[let]` names quantities of them; and `[volume]` and
+`[area]` each give, beside the public `value`, a `formula` of both, which must hold over the whole
+of the ranges and give the public values at the public numbers. A formula is arithmetic,
+comparisons, `min`, `max`, `sqrt`, the trigonometric functions and `pi`, and nothing else
+(`harness/params.py`). `[boundaries]` may name where the author expects a kernel's choices to
+change, each a formula that is zero there (`zero`), solved by moving one number (`along`), from
+the public numbers or from some set first (`from`). The description says what the numbers are,
+and the solid as a set states it in their letters. A parameterized case is an addition: where it
+generalizes a case, that case, its public instance, stays a case of its own.
+
+What a parameterized case is for is to tell a kernel that builds the solid from one that was
+fitted to the published instance: so its numbers move its features against one another (a hole
+off the center, an axis aslant, sizes unequal, a count), and do not only scale it.
+
+The case is graded at three tiers of instances, each as any case is, to 1e-6 against its formulas
+there:
+
+- **its public instance**: the case at its public numbers. This is the case's grade, on the board
+  and in every tally, and it is timed as any case is.
+- **its probes**: the public numbers moved to each end of each range (a millionth and a thousandth
+  of the range in from an open end), to each boundary and a millionth either side of it, and to
+  where two boundaries meet. Each number is moved as its place in its range, so that the numbers
+  ranged by it keep theirs: a block made narrower keeps its bore the same fraction of its width.
+  They are generated from the header, public, and run with the case.
+- **its secret set**, the case's **holdout set**: sixteen instances (or `[secret] count`) drawn
+  from a seed only the scheduled run holds (`BREP_BENCH_SEED`), so at numbers no implementation
+  was written against: half anywhere in the ranges, each number as its `draw` says
+  (`uniform` or `log` between two formulas, by default uniform over its range; or its public
+  value with the chance `keep` gives), half drawn so and then moved to a boundary and a random
+  distance off it, between 1e-10 and 1e-2 of the number moved. Every kernel runs the same ones.
+  The board shows how many of each outcome a kernel had, and the seed's SHA-256, and nothing else:
+  no instance's numbers, measures or reasons are printed or kept, and their STEP files are
+  measured outside the measures' cache. When the seed is changed, the old one is published, so
+  that anyone can draw its instances again and check them against the hash, and an instance a
+  kernel failed becomes a probe of its case where the probes do not already find the same.
+
+An implementation reads the numbers from the environment: `BREP_BENCH_PARAMS` holds them as one
+flat JSON object of numbers by name, at every run of a parameterized case, the public one too. Its
+kernel's helper gives a number it does not hold the value the implementation passes, the case's
+public one, so that run by hand the implementation builds the public instance. The probes and the
+secret set are counted on the case's page and the board beside the case's grade, and do not change
+it; a kernel wrong at some other numbers of a case where its public outcome is not is marked, the
+answer a user would least expect. The board's overview draws each kernel's holdout sets side by
+side, a bar a parameterized case: the set's instances stacked, what the kernel passed and what it
+did not, a case it has no implementation of counted as missing. Passing the public cases and not
+these is what fitting a kernel to the bench looks like.
 
 ## An implementation
 
@@ -277,7 +356,9 @@ The harness runs a kernel's `command` from `kernels.json` once per case:
 <command> CASE OUT.stl [OUT.step]
 ```
 
-`CASE` is the case's id. A runner whose kernel writes STEP is given `OUT.step` too, and the solid
+`CASE` is the case's id; for a parameterized case its numbers are in the environment, in
+`BREP_BENCH_PARAMS` (see [a parameterized case](#a-parameterized-case)). A runner whose kernel
+writes STEP is given `OUT.step` too, and the solid
 written there is its whole answer (see [STEP is the answer](#step-is-the-answer) below). Otherwise,
 and wherever it has no STEP to give, the runner builds the case with its implementation, writes the
 result's triangles to `OUT.stl` (binary or ASCII), and prints one line of JSON as the last line of
@@ -373,7 +454,9 @@ is graded like any other, on its measures.
 
 The harness then measures the file's solid itself (`harness/mass/`), untimed: its volume and
 area, which are graded as a runner's measures are, and its centre of gravity and its moments of
-inertia (of unit density, about the centre), which are shown. It reads the exact geometry the file
+inertia (of unit density, about the centre), which are shown. A solid that the file defines
+once and places, as an assembly does its parts, is counted as often as it is placed, each where it
+is placed. It reads the exact geometry the file
 holds, surface by surface and edge by edge, and integrates over each face by the divergence and
 Green theorems, to well within the grade's 1e-6; it relies on no kernel's reader, and on none of
 the file's curves in a surface's parameters, which writers often leave out. A solid whose faces
@@ -495,6 +578,21 @@ One entry per kernel:
 
 ## Versions
 
+- **1.23:** a description may end with a derivation of its closed forms, between `<details>` and
+  `</details>`, which the case's page and GitHub keep folded until it is opened ("A derivation").
+  It is optional, not graded, and no part of the definition. No grade changes.
+- **1.22:** a parameterized case's secret set is its holdout set, and the board draws each
+  kernel's as a bar of its own ("A parameterized case"), in place of one bar of every probe and
+  secret instance together. A number may be a whole one (`whole = true`), so that a case can be
+  stated over a count; and a parameterized case need not generalize a case that exists. No grade
+  changes.
+- **1.21:** a case may be parameterized: stated over numbers, with its measures as formulas of
+  them, and graded at its public numbers as any case is, and beside that at probes generated from
+  its header and at a secret set drawn from a seed the board does not show ("A parameterized
+  case"). An implementation of one reads its numbers from `BREP_BENCH_PARAMS`. Unlike 1.10's
+  families, the case's grade is its public instance's alone, its other instances are counted
+  rather than all required to pass, and the instances are placed on the edges of the space and
+  about its boundaries rather than drawn uniformly. Every other case is graded as before.
 - **1.20:** the harness reads a STEP file's lengths and angles in the units its solids'
   representation context assigns, where the file says, not in the last units it defines: a file
   may define others for its other representations (an inch for its annotation, the millimetre an

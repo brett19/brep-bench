@@ -1,7 +1,8 @@
 // The overview: the kernels, the categories by kernels, and a strip of every case.
 import { load, tally, words, bar, legend, esc, casePage, kernelPage, groupOf, markColours,
          failed, placeTip, solved, secondsText, megabytesText, STEP_VERDICTS, stepStanding,
-         stepTally, GROUPS, FINE_TIME_FLOOR, softwareLinks } from './board.js';
+         stepTally, GROUPS, FINE_TIME_FLOOR, softwareLinks, holdoutSets, setBar }
+  from './board.js';
 import { sortable } from './sort.js';
 
 /** Kernel `k`'s geometric mean time over the cases it passes or builds, its runner's start-up
@@ -47,7 +48,10 @@ function draw(b) {
       each runner's own count. <em>STEP</em> is how many of the solids it built its own STEP
       writer wrote as a closed B-rep of faces on surfaces (the rest faceted, open, refused or
       failed), or that it <em>cannot</em> write STEP, or that its runner is <em>not set up</em> to
-      yet. <em>Mean time</em> is the geometric mean (the mean on a logarithmic scale) of the
+      yet. <em>Holdout sets</em> is the over-fitting meter: a bar for each parameterized case, its
+      instances at numbers drawn from a seed the board does not show, stacked from the bottom,
+      what the kernel passed first and what it did not above it; a kernel that passes the public
+      cases and not these was fitted to the public ones. <em>Mean time</em> is the geometric mean (the mean on a logarithmic scale) of the
       kernel's own time over the cases it passes or builds, what starting its runner costs left
       out; <em>mean LOC</em> is the geometric mean of the lines of code (comments and blank lines
       left out) of its implementations of those same cases; <em>binary</em>
@@ -57,7 +61,6 @@ function draw(b) {
     <p class=muted>How many of each category's cases each kernel passes (or, unsettled, builds
       soundly). Open a category to read its cases.</p>
     ${categories(b)}
-    ${elegance(b)}
     <h2>Every case</h2>
     <p class=muted>All ${n} cases, a column each, grouped by category; a row a kernel. Point at
       one for its outcomes, or open it. <a href='explore.html'>The explorer</a> lists them.</p>
@@ -79,26 +82,26 @@ function kernels(b) {
     if (k.outcomes) name += `<small class=muted>${esc(k.version)} · run ${esc(k.run.slice(0, 10))}</small>`;
     if (k.note) name += `<small class=muted>${esc(k.note)}</small>`;
     if (k.software) name += `<small class=muted>used in ${softwareLinks(k)}</small>`;
-    const about = `<td class=kernel data-v='${esc(k.name)}'>${name}</td><td>${esc(k.backend || '')}</td>
-      <td class=wrap>${esc(k.frontend || '')}</td><td class=wrap>${esc(k.license || '')}</td>`;
+    const about = `<td class=kernel data-v='${esc(k.name)}'>${name}</td>${languagesCell(k)}
+      <td class=wrap>${esc(k.license || '')}</td>`;
     if (!k.outcomes) {
-      return `<tr>${about}<td class=muted colspan=9>awaiting an implementation</td></tr>`;
+      return `<tr>${about}<td class=muted colspan=10>awaiting an implementation</td></tr>`;
     }
     const t = tally(k);
     const worked = k.workaround.filter((w, i) => w && solved(k.outcomes[i])).length;
     const faceted = k.faceted.filter((f, i) => f != null && solved(k.outcomes[i])).length;
-    return `<tr>${about}<td class=num data-v=${total - t.missing}>${total - t.missing} <span class=muted>of ${total}</span></td>
+    return `<tr>${about}${missingCell(k, t.missing, total)}
       <td class=spark data-v=${t.pass + t.built}><canvas class=spark data-k='${esc(k.name)}'
-        role=img aria-label='${esc(`${words(t)}; a bar a case, its time above and its memory below`)}'></canvas></td>${sumCell(k)}
+        role=img aria-label='${esc(`${words(t)}; a bar a case, its time above and its memory below`)}'></canvas></td>${sumCell(k)}${holdoutCell(b, k)}
       <td class='num muted' data-v=${worked}>${worked || ''}</td>
       <td class='num muted' data-v=${faceted}>${faceted ? `<a href='${kernelPage(k.name)}#faceted'>${faceted}</a>` : ''}</td>${stepCell(k)}${timeCell(k)}${locCell(k)}${sizeCell(k)}</tr>`;
   });
   return `<div class=scroll><table><tr><th>kernel</th>
-    <th title='the language the kernel is written in'>back end</th>
-    <th title='the language its implementations of the cases are written in'>front end</th>
-    <th>license</th><th class=num title='cases it has an implementation of'>implemented</th>
+    <th title='the language the kernel is written in, and after a slash the language its implementations of the cases are written in where that is another'>languages</th>
+    <th>license</th><th class=num title='cases it has no implementation of yet: open them in the explorer'>missing</th>
     <th title='a bar a case in its outcome&#39;s colour: its time above the middle, its memory below'>outcomes</th>
     <th class=num title='its own time over every case it ran (the bars above the middle, summed), and the peak memory of those runs summed (the bars below)'>total</th>
+    <th title='the over-fitting meter: a bar a parameterized case, its holdout set, the case at numbers drawn from a seed only the scheduled run holds, which no implementation was written against. Each bar stacks that set&#39;s instances from the bottom: what the kernel passed, then what it did not (refused; wrong, crashed or timed out; missing, where it has no implementation of the case). An empty frame is a set its last run did not draw. ⚠ counts the probes and holdout instances it got wrong of a case whose public outcome is not wrong'>holdout sets</th>
     <th class=num title='passed or built by working around a feature the kernel lacks'>workarounds</th>
     <th class=num title='passed or built as a faceted solid: a mesh stored as B-rep faces, at least ten times as many as the median of the other kernels&#39; solids of the case'>faceted</th>
     <th title='what its STEP files are: of the solids it built, how many its STEP judged a closed B-rep; or that it cannot write STEP, or has not been set up to'>STEP</th>
@@ -110,11 +113,87 @@ function kernels(b) {
 
 const dash = '<td class=num><span class=muted>–</span></td>';
 
+// a language's pill: its colour (GitHub's, where it has one), the text's on it, and its page
+const LANGUAGES = {
+  'Rust': ['#dea584', '#1d1d1f', 'https://www.rust-lang.org/'],
+  'C++': ['#f34b7d', '#1d1d1f', 'https://isocpp.org/'],
+  'Python': ['#3572a5', '#fff', 'https://www.python.org/'],
+  'C#': ['#178600', '#fff', 'https://learn.microsoft.com/dotnet/csharp/'],
+  'Rhai': ['#c0562b', '#fff', 'https://rhai.rs/'],
+  'Firmament': ['#6e5494', '#fff', 'https://github.com/yuechen-li-dev/Aetheris'],
+  'Solvent': ['#2f5fb3', '#fff',
+              'https://github.com/bmander/geomsolver/blob/main/docs/solvent-spec.md'],
+};
+
+/** A language as kernels.json words it, without what it says of it in brackets. */
+const language = (words) => (words || '').replace(/\s*\(.*\)\s*$/, '');
+
+/** A language as a pill in its colour, linked to its page; plain where it has none. */
+function pill(name) {
+  const known = LANGUAGES[name];
+  if (!known) return `<span class=lang>${esc(name)}</span>`;
+  const [bg, fg, url] = known;
+  return `<a class=lang href='${url}' style='background:${bg};color:${fg}'>${esc(name)}</a>`;
+}
+
+/** Kernel `k`'s languages: the one it is written in, and after a slash the one its
+ * implementations of the cases are written in where that is another. */
+function languagesCell(k) {
+  const back = language(k.backend);
+  const front = language(k.frontend);
+  const names = [back, front].filter((n, i, all) => n && all.indexOf(n) === i);
+  const tip = [k.backend && `the kernel written in ${k.backend}`,
+               k.frontend && `its cases in ${k.frontend}`].filter(Boolean).join('; ');
+  return `<td class=langs data-v='${esc(names.join('/'))}' title='${esc(tip)}'>${
+    names.map(pill).join('<span class=muted>/</span>')}</td>`;
+}
+
+/** How many cases kernel `k` has no implementation of, linked to the explorer showing those
+ * cases in its column alone. */
+function missingCell(k, missing, total) {
+  if (!missing) return `<td class='num muted' data-v=0>0</td>`;
+  const n = encodeURIComponent(k.name);
+  return `<td class=num data-v=${missing}><a href='explore.html?show=${n}&amp;f.${n}=missing'
+    title='${esc(`the ${missing} of ${total} cases ${k.name} has no implementation of`)}'>${
+    missing}</a></td>`;
+}
+
 /** A long time in seconds, as a total shows it: as a table does under a minute, else 12.3 min or
  * 4.56 h. */
 function totalText(x) {
   if (x == null || x < 60) return secondsText(x);
   return x < 3600 ? `${(x / 60).toFixed(1)} min` : `${(x / 3600).toFixed(2)} h`;
+}
+
+/** Kernel `k`'s holdout sets, the over-fitting meter: a bar a parameterized case standing side by
+ * side in the board's order, each its secret set's instances stacked from the bottom, passes
+ * first (board.js's `setBar`), linked to the case; under them how many instances it passed of
+ * those drawn, and a warning where it got some wrong whose public outcome is not wrong. A dash
+ * where the board has no parameterized case. Sorted by passes. */
+function holdoutCell(b, k) {
+  const sets = holdoutSets(b, k);
+  if (!sets.length) return `<td data-v=''><span class=muted>–</span></td>`;
+  const passed = (s) => s.t.pass + s.t.built;
+  const total = (t) => Object.values(t || {}).reduce((x, y) => x + y, 0);
+  const said = (s) => {
+    const probes = s.probes ? `; its probes ${s.probes.pass || 0} / ${total(s.probes)}` : '';
+    const held = s.ran ? `${passed(s)} of ${s.n} passed (${words(s.t)})`
+      : 'its holdout set not drawn in its last run';
+    return `${s.id}: ${held}; its public instance ${s.public}${probes}`;
+  };
+  const bars = sets.map((s) =>
+    `<a href='${casePage(s.id, k.name)}' title='${esc(said(s))}'>${setBar(s)}</a>`).join('');
+  const drawn = sets.filter((s) => s.ran);
+  const pass = drawn.reduce((n, s) => n + passed(s), 0);
+  const of = drawn.reduce((n, s) => n + s.n, 0);
+  const whole = drawn.filter((s) => passed(s) === s.n).length;
+  const nearby = sets.reduce((n, s) => n + s.nearby, 0);
+  const warn = nearby ? ` <a class=warn href='${kernelPage(k.name)}#across' title='${nearby} wrong at a probe or a holdout instance of a case whose public outcome is not wrong'>⚠ ${nearby}</a>` : '';
+  const count = drawn.length
+    ? `<span title='${esc(`${pass} of the ${of} holdout instances passed; ${whole} of ${drawn.length} sets passed whole`)}'>${pass} / ${of}</span>`
+    : 'not drawn';
+  return `<td class=holdouts data-v=${drawn.length ? pass : ''}><div class=sets role=img aria-label='${
+    esc(`${pass} of ${of} holdout instances passed, over ${drawn.length} sets`)}'>${bars}</div><small class=muted>${count}${warn}</small></td>`;
 }
 
 /** Kernel `k`'s totals, beside its outcomes cell: its own time over every case it ran, the sum
@@ -176,24 +255,6 @@ function sizeCell(k) {
   if (!k.binary) return dash;
   const files = `${k.binary.files} file${k.binary.files === 1 ? '' : 's'}`;
   return `<td class=num data-v=${k.binary.bytes} title='${esc(files)}'>${megabytesText(k.binary.bytes / 1e6)}</td>`;
-}
-
-// The implementations each kernel's authors call elegant (its elegance.toml), kernel by kernel in
-// kernels.json's order: what each case asks, said cleanly, or an idea in the kernel's API.
-function elegance(b) {
-  const rows = [];
-  for (const k of b.ran) {
-    for (const c of b.cases.filter((x) => k.elegance[x.i])) rows.push(`<tr><td><a href='${kernelPage(k.name)}#elegance'>${
-      esc(k.name)}</a></td><td class=case><a href='${casePage(c.id, k.name)}'>${esc(c.title)}</a>
-      <small class=muted>${esc(c.id)}</small></td><td class=why>${esc(k.elegance[c.i])}</td></tr>`);
-  }
-  if (!rows.length) return '';
-  return `<h2 id=elegance>Elegance</h2>
-    <p class=muted>Implementations that stand out when a case is read across the kernels: a
-      solution notably cleaner than the rest, or an idea in a kernel's API or design that makes
-      the case say what it means. Open one to read its code beside the others'.</p>
-    <div class=scroll><table class=elegance><tr><th>kernel</th><th>case</th><th>why</th></tr>
-    ${rows.join('')}</table></div>`;
 }
 
 function categories(b) {

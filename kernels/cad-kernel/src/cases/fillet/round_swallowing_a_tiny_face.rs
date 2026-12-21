@@ -33,12 +33,12 @@ pub fn build() -> Result<Brep, String> {
     let located = Located::new(&block, tol);
     let through = |[x, y, _]: V| {
         let at = [x, y, HEIGHT / 2.];
-        (0..block.edges.len() as u32)
+        (0..block.edges().len() as u32)
             .find(|&e| located.edge_gap(e, at) <= tol && located.nearest(e, at).1 <= tol)
             .map(|e| e as usize)
             .ok_or_else(|| format!("no edge through {at:?}"))
     };
     let edges = [through(near)?, through(far)?];
     // both rounded in one call: the kernel finds the faces either side of each and rolls the ball
-    rounded(&block, &edges, ROUND, tol)
+    Ok(rounded(&block, &edges, ROUND, tol)?)
 }

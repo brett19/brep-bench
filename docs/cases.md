@@ -8,7 +8,9 @@ a case is written and graded is in [SPEC.md](../SPEC.md).
 Many descriptions end by stating the solid once more as a set of points, under **As a set:**, in
 [a notation the specification defines](../SPEC.md#the-solid-as-a-set): the napkin ring is
 `B₅ ∖ { ρ ≤ 3 }`, a box grown by 1 is the box `⊕ B₁`. It is optional, it is not graded, and the
-words stay the definition.
+words stay the definition. A description may also end with
+[a derivation of its closed forms](../SPEC.md#a-derivation), folded until it is opened, as
+`fillet/l-prism-convex-edges` does.
 
 ## Textbook solids (`primitives/`, `boolean/`, `sweep/`, `fillet/`)
 
@@ -29,6 +31,24 @@ sphere; rounds on freeform faces, a NURBS cylinder's rim and an edge of a Bézie
 junction of a tee of two cylinders, whose round is no torus; and splines. Two NURBS balls meet in
 their common lens, every point of the intersection on two freeform faces.
 
+Rounds and chamfers at the corners where they are hardest to place and the answer is still one
+solid. A block with a corner cut off aslant has every edge rounded, its corners closed by balls
+touching three faces that meet at no right angle: at a radius that leaves the slanted triangle a
+smaller one, at the radius that shrinks it to a single point of tangency, and past it, where the
+rounds swallow the face whole and the block is rounded as if it had never been cut. A round and a
+chamfer are run over the end of a larger round, along the tangent chain of an end face's rim, a
+quarter torus or a quarter cone about the first round's axis. And a D-shaft's end is chamfered
+round its arc and its flat, a cone and a plane meeting in a mitre at the edges left sharp.
+
+The rounds a moulded part is made of, where draft makes every corner a cone. A boss with rounded
+corners and 5° of draft stands on a plate, and its root is rounded, its top rim rounded and its
+top rim chamfered: one tangent chain each time, of planes and cones, the round a torus about each
+corner's axis and the chamfer a cone, none of them square to the faces it meets. The mould's side,
+a drafted pocket, has its floor rounded the same way. A tapered block has every edge rounded at a
+radius no ball reaches its top with: the top face is rounded away, and the rounds of its long sides
+meet along a ridge it does not have. And an edge is rounded and chamfered into an end cut at a
+compound angle, the round running out on a plane oblique to its axis.
+
 Rounds meet at the hardest corners: four at each corner of an octahedron, closed by the one ball
 that touches all four faces; four at the apex of a pyramid on a rectangle, where no ball touches
 all four, so the apex splits into two patches of sphere and a round along a ridge the pyramid
@@ -42,6 +62,17 @@ cut flat above its middle, a spherical sector's rim on its cone, the rim of a ba
 the concave edge where a ball sits on a post, and the rim of the lens two balls share.
 Each distance is a chord, a straight line from the edge in the plane square to it, so on a ball it
 is not the arc along the face, and the bevel is the cone between the two circles the chords reach.
+
+One chamfer case is [parameterized](../SPEC.md#a-parameterized-case):
+[a spherical sector's rim chamfered by a distance and an angle](../cases/chamfer/sector-rim-distance-angle.md),
+stated over the ball's radius, the cone's half angle, and the chamfer's distance down the cone and
+angle to it, with one closed form for all of them. As the numbers move, the chamfer's cone widens
+upward, stands as a cylinder, or narrows upward toward an apex above the solid, and runs from
+nearly the whole rim to nearly the pole. Its public instance is
+[the narrow sector chamfered 2 at 45°](../cases/chamfer/narrow-sector-rim-distance-2-angle-45.md),
+which stays a case of its own, as do its siblings at other numbers; the parameterized case is also
+run at probes on the edges of its space, about the cylinder and where the chamfer stands square to
+the cone, and at a secret set.
 
 Blends with no analytic surface to fall back on. Variable rounds whose radius runs linearly along
 the edge: down to nothing at a cube's corner (a cone with its apex on the vertex), along an inside
@@ -76,7 +107,10 @@ then, the pinion become a single-start worm that cuts every tooth over one turn 
 [spiroid face gear](../cases/swept/spiroid-face-gear-hobbed-by-its-worm.md) under a tapered worm,
 a [helicon face gear](../cases/swept/helicon-face-gear-hobbed-by-its-worm.md) under a cylindrical
 one, and a [worm wheel](../cases/swept/worm-wheel-hobbed-by-its-worm.md) with the same worm beside
-its rim.
+its rim. Beside the spiroid, its worm's thread
+[cut short and turned once in mesh](../cases/swept/tapered-thread-turned-once-in-mesh.md), with no
+blank, asks only its hard part: the envelope a tapered thread's flanks sweep under two turns about
+skew axes.
 
 ## Solid sweeps at their hardest (`swept/`, `nurbs/`, from geomsolver's sweep epic)
 
@@ -131,6 +165,26 @@ A cylinder cut by a plane at 45° is grown by 1.5, 2, 2.5 and 4, the last two pa
 edge's least radius of curvature, where the whole tube about the ellipse would cross itself; the
 solid is convex, so Steiner's formula gives each exactly.
 
+One offset case is [parameterized](../SPEC.md#a-parameterized-case):
+[a block with a blind bore, grown](../cases/offset/blind-bored-block-grown.md), stated over the
+block's three sides and the round on its edges, the bore's diameter and depth, and the growth,
+with one closed form for all of them. As the numbers move, the bore stays open with its floor
+raised, closes under the raised floor, or fills to a dimple of spindle torus, with or without a
+flat at its bottom. Its public instance is
+[the deep blind bore grown past its radius](../cases/offset/blind-bored-block-grown-past-its-bore.md),
+which stays a case of its own; the parameterized case is also run at probes on the edges of its
+space and about the three boundaries between those shapes, and at a secret set.
+
+Shrunk and grown through features a machined or molded part has, where no face is square to an
+axis: a drafted block shrunk by an electrode's spark gap, and a tapered one shrunk until its top
+vanishes and its sides meet in a hip-roof ridge; a block with a corner cut off aslant, shrunk so the
+cut is the same triangle at half its size, and shrunk until it closes to the point where four moved
+planes meet; a block drilled through at 30°, its hole grown into the solid as the solid shrinks;
+and a plate with a countersunk hole, grown (its bore, cone and three rims moved into the hole, the
+rims turned to tori) and shrunk (the bore and cone moved apart to a sharp edge). Each is a polytope
+of moved half spaces, a slanted cylinder between parallel planes, or a solid turned about an axis
+whose offset Pappus's theorems give.
+
 A dumbbell shrunk beyond half its neck width splits into two separate bodies, each keeping the
 curved bulge at the lost neck's mouth. Both bodies must survive; unlike the dumbbell shell, it is
 the material itself that separates. Its volume and area have closed forms.
@@ -162,6 +216,10 @@ that falls into two disks, and a ball cut by a plane whose cavity reaches it asl
 pinhole, or not at all.
 A half ball shelled outward and open at its dome has only its flat face to move: it runs on
 until it meets the sphere, leaving a slice of the ball 0.5, 1 or 2 thick under the opening.
+
+A molded tub, its sides drafted 5° and its corners rounded so that each corner is a cone, is
+shelled open at its top: every wall moves in along its slanted normal and every cone about its
+axis.
 
 ## Geometry (`geometry/`)
 
@@ -394,3 +452,103 @@ all, and none that does was built for a program of hundreds of moves.
 - **A dome machined in five axes** by four cutters in 238 passes: roughed by a bull-nose mill in
   level rings, finished by a ball-end mill held square to the dome along 180 meridians and round 15
   circles near its pole, then spot-faced and drilled square to it. Unsettled.
+
+## Holdout sets (the cases tagged `parameterized`)
+
+A [parameterized case](../SPEC.md#a-parameterized-case) states a case of the suite over its
+numbers, with one closed form for all of them, and is run beside its public instance at probes on
+the edges of its space and at a secret set, its holdout set, drawn from a seed the board does not
+show. The board draws each kernel's holdout sets side by side: what it passes of them, against
+what it passes of the public cases, tells a kernel that builds the solid from one fitted to the
+instance that was published. So their numbers move features against one another, and do not only
+scale them. Beside the two above (a sector's rim chamfered, a blind-bored block grown):
+
+- **A block drilled through aslant**
+  ([`boolean/block-drilled-through-aslant`](../cases/boolean/block-drilled-through-aslant.md)):
+  the hole anywhere in the block, leaning up to 60° toward any side, its mouths ellipses.
+- **A disk with any number of holes indexed around it**
+  ([`boolean/indexed-pattern-of-any-count`](../cases/boolean/indexed-pattern-of-any-count.md)):
+  from one hole to twenty-four, a whole number, up to holes that nearly touch.
+- **Two crossed cylinders' common part**
+  ([`boolean/crossed-cylinders-common`](../cases/boolean/crossed-cylinders-common.md)): the
+  Steinmetz solid with its axes at any angle from 20° to 160°.
+- **Two balls' common part**
+  ([`boolean/two-balls-common`](../cases/boolean/two-balls-common.md)): the second ball anywhere
+  that it overlaps the first, off every axis, a lens until the smaller ball is inside the larger.
+- **A drilled block's hole deleted**
+  ([`edit/drilled-block-hole-deleted`](../cases/edit/drilled-block-hole-deleted.md)): the same
+  leaning hole, taken out again by deleting its wall; the answer is always the block.
+- **A box with its four sides drafted about a level**
+  ([`draft/box-sides-drafted`](../cases/draft/box-sides-drafted.md)): the neutral plane at any
+  height, the sides leaning inward or outward, up to where the top or the floor would close; and
+  through no draft at all.
+- **A cylinder's rim rounded** ([`fillet/cylinder-rim-rounded`](../cases/fillet/cylinder-rim-rounded.md))
+  and **a block's edge rounded** ([`fillet/block-edge-rounded`](../cases/fillet/block-edge-rounded.md)):
+  each up to the round that consumes a face, the cylinder's top to a dome or its side to nothing,
+  the block's face to a tangent edge.
+- **A disphenoid grown** ([`offset/disphenoid-grown`](../cases/offset/disphenoid-grown.md)): the
+  tetrahedron on alternate corners of any box, no two of its dihedral angles alike, by Steiner's
+  formula.
+- **A plate drilled off its center, grown**
+  ([`offset/plate-drilled-off-center-grown`](../cases/offset/plate-drilled-off-center-grown.md)):
+  the hole anywhere in the plate, grown short of its radius, by it and past it, where it closes.
+- **A ball cut by a plane and shelled open at the cut**
+  ([`shell/sphere-open-at-a-cut`](../cases/shell/sphere-open-at-a-cut.md)): the cut below the
+  equator, on it and above it, up to where the inside sphere no longer reaches the plane and the
+  cavity is sealed.
+- **A box slid any way** ([`swept/box-slid-any-way`](../cases/swept/box-slid-any-way.md)): the
+  slide in any direction of the sphere, through the directions that lie in a face's plane, where
+  pairs of the zonotope's faces merge.
+- **A slot punched by a drum pushed aslant**
+  ([`swept/drum-pushed-aslant-through-plate`](../cases/swept/drum-pushed-aslant-through-plate.md)):
+  the push leaning across the drum's axis and along it, where each end of the slot turns from a
+  flat into half an oblique elliptic cylinder, its area an elliptic integral.
+- **A pipe along a helix** ([`sweep/pipe-along-a-helix`](../cases/sweep/pipe-along-a-helix.md)):
+  any radius, pitch, part of a turn and section short of the pipe meeting itself, up to a steep
+  helix whose pipe passes through its axis.
+- **A spherical cap thickened outward**
+  ([`thicken/spherical-cap-outward`](../cases/thicken/spherical-cap-outward.md)): from a shallow
+  cap through the hemisphere, where its rim's cone is flat, to most of the sphere.
+
+Six more change the solid's structure and not only its numbers: a whole number says how many
+features there are or which faces or edges an operation takes, so that a kernel whose
+constructions are chosen by a case's shape meets shapes that were not published.
+
+- **A plate with a row of holes and posts, grown**
+  ([`offset/drilled-plate-with-posts-grown`](../cases/offset/drilled-plate-with-posts-grown.md)):
+  from none to three holes and none to three posts, up to a post no higher than the plate is
+  grown, where its grown wall vanishes.
+- **A block drilled by a row of holes, some of them deleted**
+  ([`edit/drilled-block-holes-deleted`](../cases/edit/drilled-block-holes-deleted.md)): one to
+  four holes, and any number of them deleted again, down to the plain block.
+- **A block with any number of its upright edges rounded**
+  ([`fillet/block-upright-edges-rounded`](../cases/fillet/block-upright-edges-rounded.md)): one
+  edge to all four, each round up to where it uses up a face: a half cylinder, a stadium, and on a
+  square block a cylinder.
+- **A box shelled open at any number of its faces**
+  ([`shell/box-open-at-its-faces`](../cases/shell/box-open-at-its-faces.md)): open at its top
+  alone, then at one more side at a time, down to its floor alone.
+- **A box with some of its sides drafted about a level**
+  ([`draft/box-some-sides-drafted`](../cases/draft/box-some-sides-drafted.md)): one side to all
+  four, leaning either way about a neutral plane at any level.
+- **A slot punched by a drum with some of its ends rounded**
+  ([`swept/drum-with-rounded-ends-pushed-through-plate`](../cases/swept/drum-with-rounded-ends-pushed-through-plate.md)):
+  a plain drum, or one or both of its ends rounded, from a small round to a hemisphere, pushed
+  through the plate straight or aslant.
+
+Three more pair a published operation with a body it was not published on, so that a kernel whose
+constructions recognise a published recipe meets the same operation on a neighbouring body:
+
+- **A block with every edge rounded, shrunk**
+  ([`offset/rounded-block-shrunk`](../cases/offset/rounded-block-shrunk.md)): the round up to half
+  the least side and the shrink short of it, on it, where the rounds pinch to sharp edges, and
+  past it, where the offset is a sharp block, by Steiner's formula.
+- **A block with a blind bore, shrunk**
+  ([`offset/blind-bored-block-shrunk`](../cases/offset/blind-bored-block-shrunk.md)): the grown
+  case's body shrunk instead, its bore widened by the shrink and its floor lowered by it, rounded
+  where wall meets floor; the shrink short of the bore's depth, and past it, where the bore's
+  straight wall is gone and the shrunk top cuts its rounded rim, by Pappus's theorems.
+- **A tray rounded at its floor and its corners, shelled**
+  ([`shell/tray-with-a-rounded-floor`](../cases/shell/tray-with-a-rounded-floor.md)): the four
+  upright edges and the four floor edges rounded, the rim left sharp, shelled open at the top
+  thinner than the round, where the inside keeps a smaller round, and thicker, where it is sharp.

@@ -4,9 +4,10 @@
 //! (10, 0, 0) + a u + b v, u = (cos 20°, 0, −sin 20°), v = (0, 1, 0); the bar is that rectangle
 //! carried 3 along n = (sin 20°, 0, cos 20°).
 use crate::sketch::polygon;
+use cad_kernel::{combined, Op};
 use cad_kernel::build::{prism, revolve};
 use cad_kernel::geom::{tolerance, V};
-use cad_kernel::swept::closed::cut_from;
+use cad_kernel::sweeps::sweep;
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Screw, Trajectory};
 use cad_kernel::util::space::{add, scale};
@@ -28,7 +29,7 @@ const TURN: f64 = 140.;
 /// The ring sector: its section in the half-plane at 0° turned 60° about z.
 fn sector() -> Result<Brep, String> {
     let section = polygon(&[[8., 0., -1.], [12., 0., -1.], [12., 0., 1.], [8., 0., 1.]]);
-    revolve(&section, [0.; 3], UP, FRAC_PI_3)
+    Ok(revolve(&section, [0.; 3], UP, FRAC_PI_3)?)
 }
 
 pub fn build() -> Result<Brep, String> {
@@ -48,11 +49,13 @@ pub fn build() -> Result<Brep, String> {
     let bar = prism(&end, 0., LENGTH)?;
     // the turn about z: a screw that does not advance, a radian a radian of the roll
     let path = Trajectory::Twist(Screw { origin: [0.; 3], axis: UP, ratio: 1., advance: 0. });
-    // the kernel's closed swept solid cut from the sector on one arrangement: the end's contact
-    // line turned into a cone, the inner side's into a hyperboloid, every edge turned (a bar's
-    // flat faces mesh exactly, at any bar)
+    // the kernel's closed swept solid alone (`sweeps::sweep`), then cut from the sector by the
+    // Boolean: the end's contact line turned into a cone, the inner side's into a hyperboloid,
+    // every edge turned (a bar's flat faces mesh exactly, at any bar)
     let size = blank.size().max(bar.size());
     let turn = TURN.to_radians();
-    cut_from(&blank, &bar, &path, [-turn, turn], size, tolerance(size))
-        .map_err(|why| format!("the bar's sweep not built: {why:?}"))
+    let tol = tolerance(size);
+    let swept = sweep(&bar, &path, [-turn, turn], tol)
+        .map_err(|why| format!("the bar's sweep not built: {why:?}"))?;
+    Ok(combined(&blank, &swept, Op::Cut, tol)?)
 }

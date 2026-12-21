@@ -31,13 +31,13 @@ pub fn rectangle(lo: [f64; 2], hi: [f64; 2], z: f64) -> Profile {
 /// The block with its least corner at `lo` and its greatest at `hi`: its floor, a rectangle,
 /// swept up.
 pub fn block(lo: V, hi: V) -> Result<Brep, String> {
-    prism(&rectangle([lo[0], lo[1]], [hi[0], hi[1]], lo[2]), 0., hi[2] - lo[2])
+    prism(&rectangle([lo[0], lo[1]], [hi[0], hi[1]], lo[2]), 0., hi[2] - lo[2]).map_err(String::from)
 }
 
 /// The L-shaped plate through (0, 0), (20, 0), (20, 5), (5, 5), (5, 15) and (0, 15), 8 high.
 pub fn l_block() -> Result<Brep, String> {
     let l = polygon(&[[0., 0., 0.], [20., 0., 0.], [20., 5., 0.], [5., 5., 0.], [5., 15., 0.], [0., 15., 0.]]);
-    prism(&l, 0., 8.)
+    prism(&l, 0., 8.).map_err(String::from)
 }
 
 /// The faces of `b` through which the points `on` pass, one each: a face picked by a point inside
@@ -47,32 +47,19 @@ pub fn faces_through(b: &Brep, on: &[V]) -> Result<Vec<usize>, String> {
     let tol = tolerance(b.size());
     let located = Located::new(b, tol);
     on.iter().map(|&p| {
-        (0..b.faces.len()).find(|&fi| {
+        (0..b.faces().len()).find(|&fi| {
             // (a face whose box the point is clear of is not read onto)
             located.face_gap(fi, p) <= tol
-                && distance(b.faces[fi].surface.point(located.uv(fi, p)), p) <= 1e-9 * (1. + b.size())
+                && distance(b.faces()[fi].surface.point(located.uv(fi, p)), p) <= 1e-9 * (1. + b.size())
                 && located.face_place(fi, p) == Place::In
         }).ok_or_else(|| format!("no face through {p:?}"))
-    }).collect()
-}
-
-/// The edges of `b` through which the points `on` pass, one each: an edge picked by a point on it,
-/// as a description names an edge by where it is.
-pub fn edges_through(b: &Brep, on: &[V]) -> Result<Vec<usize>, String> {
-    let tol = tolerance(b.size());
-    let located = Located::new(b, tol);
-    on.iter().map(|&p| {
-        (0..b.edges.len() as u32)
-            .find(|&e| located.edge_gap(e, p) <= tol && located.nearest(e, p).1 <= tol)
-            .map(|e| e as usize)
-            .ok_or_else(|| format!("no edge through {p:?}"))
     }).collect()
 }
 
 /// The ball of radius `r` about `c` kept below the plane `z = h` (its axis along z, so the plane
 /// cuts it along one of its parallels).
 pub fn ball_below(c: V, r: f64, h: f64) -> Result<Brep, String> {
-    kept(&sphere(c, [0., 0., 1.], r)?, [c[0], c[1], h], [0., 0., -1.], 0.)
+    kept(&sphere(c, [0., 0., 1.], r)?, [c[0], c[1], h], [0., 0., -1.], 0.).map_err(String::from)
 }
 
 /// The rectangle from `lo` to `hi` in the plane z = `z`, its corners rounded to `r`, as a profile
@@ -96,7 +83,7 @@ pub fn rounded_rectangle(lo: [f64; 2], hi: [f64; 2], r: f64, z: f64) -> Profile 
 /// The plate whose outline is the rectangle from `lo` to `hi` in the plane z = 0, its corners
 /// rounded to `r`, `depth` high.
 pub fn rounded_plate(lo: [f64; 2], hi: [f64; 2], r: f64, depth: f64) -> Result<Brep, String> {
-    prism(&rounded_rectangle(lo, hi, r, 0.), 0., depth)
+    prism(&rounded_rectangle(lo, hi, r, 0.), 0., depth).map_err(String::from)
 }
 
 /// The capsule's end: the cylinder of radius `r` on the z axis from z = 0 to `h`, capped by the
@@ -108,6 +95,7 @@ pub fn capsule(r: f64, h: f64) -> Result<Brep, String> {
                      ProfileEdge::Line { a: [0., 0., h + r], b: [0., 0., 0.] }];
     revolve(&Profile { origin: [0., 0., 0.], normal: [0., -1., 0.], loops: vec![edges], names: Vec::new() },
             [0., 0., 0.], [0., 0., 1.], TAU)
+    .map_err(String::from)
 }
 
 /// The bent flange's solid: the profile from (−10, 0, 0) to the origin, round the quarter circle
@@ -128,7 +116,7 @@ pub fn bent_flange() -> Result<(Brep, [V; 3]), String> {
 
 /// The half of the cylinder of radius 5 on the z axis from z = 0 to 10 where y ≥ 0.
 pub fn half_pipe() -> Result<Brep, String> {
-    kept(&prism(&disc([0., 0., 0.], [0., 0., 1.], 5.), 0., 10.)?, [0., 0., 0.], [0., 1., 0.], 0.)
+    kept(&prism(&disc([0., 0., 0.], [0., 0., 1.], 5.), 0., 10.)?, [0., 0., 0.], [0., 1., 0.], 0.).map_err(String::from)
 }
 
 /// The prism on the ellipse of semi-axes `a` along x and `b` along y about the z axis, from z =
@@ -138,7 +126,7 @@ pub fn elliptic_prism(a: f64, b: f64, from: f64, to: f64) -> Result<Brep, String
     let floor = Profile { origin: [0., 0., 0.], normal: [0., 0., 1.],
                           loops: vec![vec![ProfileEdge::Exact(Curve::Ellipse(Frame::WORLD, a, b))]],
                           names: vec![vec!["side".into()]] };
-    prism(&floor, from, to)
+    prism(&floor, from, to).map_err(String::from)
 }
 
 /// The block from the origin to (20, 20, 10) with a hole of radius 3 bored right through it along
@@ -152,7 +140,7 @@ pub fn drilled(x: f64) -> Result<Brep, String> {
 /// pieces of one face, and a block's sides and caps, or a polyhedron's cuts (which keep the
 /// cutting block's `far` and `near`), are each their own.
 pub fn named(mut b: Brep) -> Brep {
-    for (i, f) in b.faces.iter_mut().enumerate() { f.name = format!("face {i}"); }
+    b.rename_faces(|f, name| *name = format!("face {}", f.index()).into());
     b
 }
 
@@ -186,9 +174,9 @@ pub fn deleted_through(b: &Brep, on: &[V]) -> Result<Brep, String> {
 /// `b` with every face whose surface `which` picks deleted (`defeature::deleted`): rounds picked as
 /// the tori they lie on, say, where a point on each would have to be worked out on its tube.
 pub fn deleted_where(b: &Brep, which: impl Fn(&Surface) -> bool) -> Result<Brep, String> {
-    let faces: Vec<usize> = (0..b.faces.len()).filter(|&f| which(&b.faces[f].surface)).collect();
+    let faces: Vec<usize> = (0..b.faces().len()).filter(|&f| which(&b.faces()[f].surface)).collect();
     if faces.is_empty() {
-        let kinds: Vec<&str> = b.faces.iter().map(|f| f.surface.kind()).collect();
+        let kinds: Vec<&str> = b.faces().iter().map(|f| f.surface.kind()).collect();
         return Err(format!("no face to delete among the solid's faces, on: {}", kinds.join(", ")));
     }
     Ok(deleted(b, &faces, tolerance(b.size()))?)
@@ -201,7 +189,7 @@ pub fn deleted_where(b: &Brep, which: impl Fn(&Surface) -> bool) -> Result<Brep,
 /// `below·tan draft` out of its material, tapered from there.
 pub fn drafted_through(p: &Profile, below: f64, above: f64, draft: f64) -> Result<Brep, String> {
     let down = Rigid { t: scale(unit(p.normal), -below), ..Rigid::identity() };
-    drafted(&offset(p, -below * draft.tan())?.moved(&down), 0., below + above, draft)
+    drafted(&offset(p, -below * draft.tan())?.moved(&down), 0., below + above, draft).map_err(String::from)
 }
 
 /// `solid` with its upright plane face through `on`, facing `outward` (horizontal), drafted by
@@ -210,7 +198,7 @@ pub fn drafted_through(p: &Profile, below: f64, above: f64, draft: f64) -> Resul
 /// inside the turned plane, which trims the faces beside it.
 pub fn drafted_face(solid: &Brep, on: V, outward: V, draft: f64) -> Result<Brep, String> {
     let (s, c) = draft.sin_cos();
-    kept(solid, on, [-c * outward[0], -c * outward[1], -s], 0.)
+    kept(solid, on, [-c * outward[0], -c * outward[1], -s], 0.).map_err(String::from)
 }
 
 /// `section`, standing square to the polyline `path` at its start, swept straight along each of its

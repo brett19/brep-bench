@@ -22,6 +22,9 @@ mod tumble;
 mod gears;
 mod cnc;
 mod patches;
+mod params;
+mod l_outline;
+mod meissner;
 
 /// Every case file, found by `build.rs`.
 mod cases {
@@ -75,6 +78,7 @@ fn step(b: &Brep, out_step: Option<&str>, case: &str) -> String {
         // no tolerance is asked of a case, so the file's fitted curves are held to the exact ones:
         // the harness measures the solid the kernel built
         cad_kernel::step::write(b, case, tolerance(b.size()), cad_kernel::step::Fit::Exact)
+            .map_err(String::from)
             .and_then(|text| std::fs::write(path, text).map_err(|e| e.to_string()))
             .err()
     });
@@ -93,11 +97,11 @@ fn measured(b: &Brep, out: &str, out_step: Option<&str>, case: &str) -> String {
         return "{\"status\":\"ok\"}".into();
     }
     let mut faces = BTreeMap::new();
-    for f in &b.faces {
+    for f in b.faces() {
         *faces.entry(kind(&f.surface)).or_insert(0) += 1;
     }
     let faces = faces.iter().map(|(k, n)| format!("\"{k}\":{n}")).collect::<Vec<_>>().join(",");
-    let a: f64 = b.faces.iter().map(|f| area(b, f)).sum();
+    let a: f64 = b.faces().iter().map(|f| area(b, f)).sum();
     let valid = b.check(tolerance(b.size())).is_ok();
     let v = volume(b);
     match stl(b, out, v, a) {

@@ -5,6 +5,8 @@
 - the board's pages, harness/web/ copied, the addresses of their scripts and of board.json
   versioned: the overview (index.html), the explorer of every case (explore.html) and a kernel's
   page (kernel.html?k=NAME), which read board.json;
+- the applications page (applications.html), written here from applications.json: the solid
+  modellers, open source and commercial, each with its kernel and its constraint solver;
 - a page for each case (cases/<case>.html), written here: its description (Markdown with LaTeX
   math, harness/markdown.py), its closed forms, its drawing, a table of every kernel's entry at a
   glance (outcome, errors, time and lines of code), and the entry picked (#k=NAME in the address picks one): its result in 3D, its time, its notes,
@@ -13,21 +15,25 @@
 
 Kernels are listed in kernels.json's order, everywhere: the board ranks nothing. Run
 harness/draw first for the drawings. Standard library only."""
+import datetime
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import shutil
 import statistics
 import sys
 import tomllib
+import urllib.error
 import urllib.parse
+import urllib.request
 from decimal import ROUND_HALF_UP, Decimal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import step  # noqa: E402
-from highlight import highlight, loc  # noqa: E402
+from highlight import loc, pieces, render  # noqa: E402
 import likeness  # noqa: E402
 import markdown  # noqa: E402
 from run import FROM_MESH, STEP_KEPT, STEP_SUFFIX, STL_KEPT, keep_file  # noqa: E402
@@ -39,13 +45,21 @@ OUTCOMES = ["pass", "built", "refused", "wrong", "crashed", "timeout", "missing"
 # an outcome's letter in board.json
 CODES = {"pass": "p", "built": "b", "refused": "r", "wrong": "w", "crashed": "c", "timeout": "t",
          "missing": "."}
-THREE = "https://cdn.jsdelivr.net/npm/three@0.160.0"
+THREE = "https://cdn.jsdelivr.net/npm/three@0.161.0"
 # Open CASCADE for the browser, which meshes a STEP file's faces for the viewer
 OCCT_JS = "https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist"
 KATEX = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist"
 
-def head(title, description, depth, v=""):
+# the board's pages, in its nav, each (address, name); Source is the repository's
+PAGES = [("index.html", "brep-bench"), ("explore.html", "Cases"),
+         ("performance.html", "Performance"), ("applications.html", "Applications")]
+
+
+def head(title, description, depth, v="", here=None):
+    """A page's head and its nav; `here` the address of the board's page it is, marked current."""
     up = "../" * depth
+    nav = "".join(f"<a href='{up}{page}'{' aria-current=page' if page == here else ''}>{name}</a>"
+                  for page, name in PAGES)
     return [
         "<!doctype html><html lang=en><head><meta charset=utf-8>",
         "<meta name=viewport content='width=device-width, initial-scale=1'>",
@@ -55,9 +69,7 @@ def head(title, description, depth, v=""):
         f"<link rel=icon href='{up}favicon.ico' sizes=32x32>",
         f"<link rel=icon href='{up}favicon.svg' type='image/svg+xml'>",
         f"<link rel=apple-touch-icon href='{up}apple-touch-icon.png'></head><body>",
-        f"<nav class=top><a href='{up}index.html'>brep-bench</a>"
-        f"<a href='{up}explore.html'>Cases</a><a href='{up}performance.html'>Performance</a>"
-        f"<a href='{REPO}'>Source</a></nav>",
+        f"<nav class=top>{nav}<a href='{REPO}'>Source</a></nav>",
     ]
 
 
@@ -180,7 +192,13 @@ def board(registry, results, cases, drawings):
       A kernel's `host` is the machine its last run was made on, and its `startup` what starting
       its runner cost there, building nothing (`seconds`, `cpu`, `mb`, and `one` on one core);
       its `binary` is the size of its binary (`bytes`, `files`), and `of` what kernels.json counts
-      in it.
+      in it. Its `across` is, for each parameterized case it ran at other numbers (SPEC.md, "A
+      parameterized case"), by id: its count of each outcome of the probes (`probes`) and of the
+      secret set (`secret`, absent where none ran), and, where its public outcome is not wrong,
+      each probe it got wrong (`wrong`, each [name, the numbers it moved, why]) and how many
+      probes and secret instances it got wrong (`nearby`).
+    - `holdouts`: the parameterized cases in id order, each `[id, n]`, `n` how many instances
+      its secret set has: the board's holdout sets, a bar each for every kernel.
     """
     ids = sorted(cases)
     tags = sorted({t for c in cases.values() for t in c["tags"]})
@@ -216,6 +234,7 @@ def board(registry, results, cases, drawings):
             if start:
                 k["startup"] = {key: start.get(field) for key, field in COSTS.items()}
             codes, why, worked, neat, lines, places = [], [], [], [], [], []
+            across = {}
             faces, faceted, steps, step_why = [], [], [], []
             spent = {key: [] for key in RUN_COSTS}
             for cid in ids:
@@ -247,6 +266,19 @@ def board(registry, results, cases, drawings):
                 faceted.append(r["faceted"].get(cid))
                 verdict = step_verdict(row, a.get("step"))
                 steps.append(STEP_VERDICTS[verdict][0] if verdict else "-")
+                fam = cases[cid].get("family")
+                if fam and row.get("probes"):
+                    en = {"row": row, "outcome": row["outcome"]}
+                    across[cid] = {"probes": tallied(en, "probes")}
+                    if row.get("secret"):
+                        across[cid]["secret"] = row["secret"]["tally"]
+                    if row["outcome"] != "wrong":
+                        across[cid]["wrong"] = [[p["name"], moved(p["params"], fam.public),
+                                                 p["why"]] for p in row["probes"]
+                                                if p["outcome"] == "wrong"]
+                        # and the secret instances it got wrong, counted
+                        across[cid]["nearby"] = (len(across[cid]["wrong"])
+                                                 + across[cid].get("secret", {}).get("wrong", 0))
                 made = row.get("step") or {}
                 step_why.append(intern("stepReasons", made.get("refused") or made.get("error"))
                                 if verdict in ("refused", "failed") else -1)
@@ -257,6 +289,8 @@ def board(registry, results, cases, drawings):
             out[name] = {"codes": "".join(codes), **spent, "why": why, "workaround": worked,
                          "elegance": neat, "loc": lines, "places": places, "faces": faces,
                          "faceted": faceted}
+            if across:
+                out[name]["across"] = across
             if a.get("step") is True:
                 out[name]["step"] = "".join(steps)
                 out[name]["stepWhy"] = step_why
@@ -271,6 +305,8 @@ def board(registry, results, cases, drawings):
         "cases": [[cid, cases[cid]["title"], [tag_ix[t] for t in cases[cid]["tags"]],
                    int(cases[cid]["expect"] is not None), int(cid in drawings)] for cid in ids],
         "results": out,
+        "holdouts": [[cid, cases[cid]["family"].secret_count] for cid in ids
+                     if cases[cid].get("family")],
         "reasons": list(strings["reasons"]),
         "workarounds": list(strings["workarounds"]),
         "elegance": list(strings["elegance"]),
@@ -420,6 +456,8 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
         if c.get("tolerance"):
             out.append(f"<p class=muted>A pass is within {c['tolerance']:g} of these, not the "
                        "usual 1e-6: the case says why.</p>")
+    if c.get("family"):
+        out.append(parameters_section(c["family"]))
 
 
     if drawing:
@@ -446,14 +484,9 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
         name = r["kernel"]
         row = r["rows"].get(cid)
         stl = os.path.join(ROOT, "results", "meshes", name, cid + ".stl")
-        href = mb = None
-        if row and os.path.exists(stl):
-            keep_file(stl, os.path.join(SITE, "meshes", name, cid + ".stl"))
-            href = f"{up}meshes/{e(name)}/{e(cid)}.stl"
-            mb = os.path.getsize(stl) / 1e6
+        has_stl = bool(row) and os.path.exists(stl)
         # its STEP file, what the viewer shows where the run kept it (run.py's STEP_KEPT),
-        # gzipped, or unzipped as a run before STEP_SUFFIX kept it; its triangles are shown only
-        # where there is none, or it cannot be read
+        # gzipped, or unzipped as a run before STEP_SUFFIX kept it
         step_href = step_mb = None
         kept = [x for x in (STEP_SUFFIX, ".step") if os.path.exists(stl[:-len(".stl")] + x)]
         if row and (row.get("step") or {}).get("faces") and kept:
@@ -461,6 +494,13 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
                       os.path.join(SITE, "meshes", name, cid + kept[0]))
             step_href = f"{up}meshes/{e(name)}/{e(cid)}{kept[0]}"
             step_mb = os.path.getsize(stl[:-len(".stl")] + kept[0]) / 1e6
+        # its triangles, copied into the site only where it has no STEP file there: GitHub Pages
+        # publishes at most 1 GB, and the triangles of every result came to some 6 GB
+        href = mb = None
+        if has_stl and not step_href:
+            keep_file(stl, os.path.join(SITE, "meshes", name, cid + ".stl"))
+            href = f"{up}meshes/{e(name)}/{e(cid)}.stl"
+            mb = os.path.getsize(stl) / 1e6
         src = source(registry.get(name, {}), cid)
         code = None
         if src and os.path.exists(src):
@@ -478,10 +518,13 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
                         "loc": None if code is None else loc(code, src),
                         "label": "–" if o == "missing" else
                                  o + (" †" if wa else "") + (" ✦" if neat else "")
-                                 + (" ▦" if facets is not None else ""),
+                                 + (" ▦" if facets is not None else "")
+                                 + (" ⚠" if wrong_nearby({"row": row, "outcome": o}) else ""),
                         "measures": measures(row),
+                        # a parameterized case's public numbers, which its probes move
+                        "public": c["family"].public if c.get("family") else None,
                         "likeness": likeness.likeness(stl_tris(stl), ref)["iou"]
-                                    if ref is not None and href else None})
+                                    if ref is not None and has_stl else None})
     # which other results each agrees with
     for en in entries:
         en["friends"] = [o["name"] for o in entries if o is not en
@@ -535,6 +578,16 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
             ("<th scope=row title='lines of code, comments and blank lines left out'>LOC</th>",
              "td", None, lambda en: "" if en["loc"] is None else str(en["loc"]), None),
         ]
+        if c.get("family"):
+            rows[2:2] = [
+                ("<th scope=row title='its probes passed, of those it ran: the case at other "
+                 "numbers, public'>probes</th>", "td", lambda en: instance_class(en, "probes"),
+                 lambda en: instance_text(en, "probes"), None),
+                ("<th scope=row title='its secret instances passed, of those it ran: the case at "
+                 "numbers no one sees until they are revealed'>secret</th>", "td",
+                 lambda en: instance_class(en, "secret"), lambda en: instance_text(en, "secret"),
+                 None),
+            ]
         if ref is not None:
             rows.insert(2, ("<th scope=row title='the volume in common with the reference over "
                             "the volume either holds'>likeness</th>", "td", None,
@@ -558,8 +611,14 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
         ref_note = (" <em>reference</em> is the original solid, not a kernel's result; "
                     "<em>Overlay reference</em> under the viewer draws it over whichever entry "
                     "is picked." if ref_en else "")
-        out.append(f"<p class=muted>† works around a missing feature.{neat}{facets}{ref_note} "
-                   "Pick an entry to see its solid, its measures and its code.</p>")
+        nearby = (" ⚠ wrong at some other numbers of this case, where its outcome above is not "
+                  "wrong." if any(wrong_nearby(en) for en in entries) else "")
+        across = (" <em>probes</em> and <em>secret</em> count the instances of the case at other "
+                  "numbers that passed; each cell takes the worst outcome among them. The case's "
+                  "grade is its public instance's alone." if c.get("family") else "")
+        out.append(f"<p class=muted>† works around a missing feature.{neat}{facets}{nearby}"
+                   f"{ref_note}{across} Pick an entry to see its solid, its measures and its "
+                   "code.</p>")
 
         # the entry picked (the page's script shows it): its solid in 3D, its time, its notes,
         # its data and its code
@@ -569,14 +628,21 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
         if has_view:
             # what the viewer draws: the entry's B-rep, its STEP file's faces, each colored by its
             # surface, its edges drawn between them; only where it has no STEP file to show (its
-            # kernel wrote none, or it was too large to keep: `unshown` says which), or the file
-            # cannot be read, its triangles instead
+            # kernel wrote none, or it was too large to keep: `unshown` says which), its triangles
+            # instead, the only entries whose triangles the site keeps
             out.append("<div id=view hidden" + (f" data-reference='{ref_en['stl']}'" if ref_en
                                                 else "") + "><div class=stage><canvas id=viewer></canvas>"
-                       # turning while the solid is read and meshed (and while the viewer's
-                       # own script loads), so the canvas is not left blank
-                       "<div class=spinner id=loading role=status "
-                       "aria-label='Loading the 3D model'></div></div>"
+                       # what is being done while the solid is downloaded, read and meshed
+                       # (and while the viewer's own script loads), so the canvas is not
+                       # left blank: a ring, which the viewer fills as far as the work has
+                       # come or leaves turning, and the stage of the work under it
+                       "<div class='loading turning' id=loading><span class=gauge "
+                       "role=progressbar aria-label='Loading the 3D model'><svg "
+                       "viewBox='0 0 44 44' aria-hidden=true><circle cx=22 cy=22 r=19 />"
+                       "<circle class=bar cx=22 cy=22 r=19 pathLength=100 /></svg>"
+                       "<span class=percent aria-hidden=true></span></span>"
+                       "<span class=task role=status>Loading the viewer</span>"
+                       "<span class=detail></span></div></div>"
                        "<p class=legend id=kinds hidden></p>"
                        # a B-spline surface's control net, drawn over its faces at a click
                        "<p class=legend id=nets hidden><button type=button class=chip "
@@ -592,13 +658,16 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
                        "right-drag to move. The solid as its STEP file has it, meshed in the "
                        "browser by Open CASCADE (occt-import-js): each face colored by the kind "
                        "of its surface, and the edges that bound each face drawn between "
-                       "them.</p><p class=muted id=mesh-note hidden><span id=mesh-why></span> "
+                       "them.</p><p class=muted id=meshing hidden></p>"
+                       "<p class=muted id=mesh-note hidden><span id=mesh-why></span> "
                        "Drag to turn, scroll or pinch to zoom, right-drag to move. Black lines "
                        "are where the surface turns sharply; red ones, seen through the solid, "
                        "are open edges, where the mesh is not closed.</p></div>")
         out += [reference_section(en, exp) if en is ref_en else entry(en, exp)
                 for en in entries]
         out.append(PICK)
+        if c.get("family"):
+            out.append(probes_section(c["family"], kernels_shown))
 
     out.append(f"<p class=muted><a href='{REPO}/blob/main/cases/{e(cid)}.md'>{e(cid)}.md</a>, "
                "the case as written.</p>")
@@ -606,7 +675,8 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
     # (Safari, Firefox before 138, Chrome before 133) ignores a map added after a module has
     # begun to load, and three.js cannot then be named
     if has_view:
-        out.append(VIEWER.replace("{cdn}", THREE).replace("{occt}", OCCT_JS))
+        out.append(VIEWER.replace("{cdn}", THREE).replace("{occt}", OCCT_JS)
+                   .replace("{mesher}", f"{up}mesher.js{v}"))
     if entries:
         # the table of entries sorted by a click on a row's head (the board's sort.js)
         out.append(f"<script type=module>import {{ sortable }} from '{up}sort.js{v}'; "
@@ -618,6 +688,211 @@ def case_page(c, registry, results, drawing, prev=None, after=None, v=""):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         f.write("\n".join(out))
+
+
+# a parameterized case (SPEC.md, "A parameterized case"): its numbers, its probes and its secret
+# set, on its page
+
+# an outcome as the marks colour it: wrong, crashed and timeout share the red
+def mark(o):
+    return "failed" if o in ("wrong", "crashed", "timeout") else o
+
+
+# the order of outcomes from best to worst, for a cell that takes the worst of several
+WORST = ("pass", "built", "refused", "missing", "timeout", "crashed", "wrong")
+
+
+def tallied(en, tier):
+    """An entry's count of each outcome of its `tier` ("probes" or "secret"), or None where it ran
+    none."""
+    row = en["row"] or {}
+    if tier == "secret":
+        return (row.get("secret") or {}).get("tally")
+    probes = row.get("probes")
+    if not probes:
+        return None
+    out = {}
+    for p in probes:
+        out[p["outcome"]] = out.get(p["outcome"], 0) + 1
+    return out
+
+
+def outcome_words(tally):
+    """A count of each outcome in words, best first: "25 pass, 2 refused, 1 wrong"."""
+    return ", ".join(f"{tally[o]} {o}" for o in WORST if tally.get(o))
+
+
+def instance_text(en, tier):
+    t = tallied(en, tier)
+    if not t:
+        return "–" if tier == "probes" else ""
+    return f"{t.get('pass', 0)} / {sum(t.values())}"
+
+
+def instance_class(en, tier):
+    t = tallied(en, tier)
+    if not t:
+        return ""
+    return "cell " + max(t, key=WORST.index)
+
+
+def wrong_nearby(en):
+    """Whether an entry is wrong at some probe or secret instance where its public outcome is
+    not: the answer a user would not be warned of."""
+    if en["outcome"] in ("wrong", "missing"):
+        return False
+    return any((tallied(en, tier) or {}).get("wrong") for tier in ("probes", "secret"))
+
+
+def range_text(spec):
+    low, high = spec["range"]
+    closed = spec.get("closed", "")
+    return (("[" if closed in ("low", "both") else "(") + f"{low}, {high}"
+            + ("]" if closed in ("high", "both") else ")"))
+
+
+def parameters_section(fam):
+    """The case's numbers, their public values and ranges, and the boundaries its author named."""
+    e = html.escape
+    out = ["<h2 id=parameters>Parameters</h2>",
+           "<p>This case is stated over numbers. Its public instance, graded above as any case "
+           "is, is one point of them; the case is also run at its <a href='#probes'>probes</a>, "
+           "each end of each range and each boundary below with a nudge either side, and at a "
+           "<a href='#secret'>secret set</a>, its holdout set, drawn from a seed only the "
+           "scheduled run holds, each graded against the "
+           "closed forms there. An implementation reads them from "
+           "<code>BREP_BENCH_PARAMS</code>.</p>",
+           "<div class=scroll><table data-nosort><tr><th>name</th><th>public</th><th>range</th>"
+           "</tr>"]
+    for name, spec in fam.specs.items():
+        whole = ", a whole number" if fam.whole(name) else ""
+        out.append(f"<tr><td><code>{e(name)}</code></td><td>{fam.public[name]:g}</td>"
+                   f"<td><code>{e(range_text(spec))}</code>{whole}</td></tr>")
+    out.append("</table></div>")
+    if fam.boundaries:
+        named = " · ".join(f"<strong>{e(n)}</strong> <code>{e(b['zero'])} = 0</code>"
+                           for n, b in fam.boundaries.items())
+        out.append(f"<p class=muted>Where the author expects trouble, each probed on it and a "
+                   f"millionth either side: {named}.</p>")
+    return "\n".join(out)
+
+
+def moved(params, public):
+    """The numbers an instance moves from the public ones, as text."""
+    return ", ".join(f"{k} {v:.10g}" for k, v in params.items()
+                     if abs(v - public.get(k, v)) > 1e-12 * max(1.0, abs(v)))
+
+
+STRIP_W, STRIP_H, STRIP_PAD = 340, 22, 8
+
+
+def strip(name, probes, public):
+    """One number's strip for one kernel: each probe that moves it a dot at its value, on a
+    logarithmic axis, coloured by the outcome; the public value a tick."""
+    e = html.escape
+    mine = [p for p in probes if abs(p["params"][name] - public[name])
+            > 1e-12 * max(1.0, abs(public[name]))]
+    values = [p["params"][name] for p in mine] + [public[name]]
+    positive = [v for v in values if v > 0]
+    if not mine or not positive:
+        return ""
+    floor = min(positive) / 10
+    lo, hi = math.log10(floor), math.log10(max(positive))
+    span = hi - lo or 1.0
+
+    def x(v):
+        return STRIP_PAD + (math.log10(max(v, floor)) - lo) / span * (STRIP_W - 2 * STRIP_PAD)
+    dots = "".join(f"<circle class='{mark(p['outcome'])}' cx='{x(p['params'][name]):.1f}' "
+                   f"cy='{STRIP_H / 2}' r=5><title>{e(p['name'])}: {e(name)} "
+                   f"{p['params'][name]:.6g}, {e(p['outcome'])}</title></circle>" for p in mine)
+    tick = (f"<line class=median x1='{x(public[name]):.1f}' x2='{x(public[name]):.1f}' y1=3 "
+            f"y2='{STRIP_H - 3}'><title>public: {public[name]:g}</title></line>")
+    return (f"<tr><th scope=row><code>{e(name)}</code></th><td class=perf-strip>"
+            f"<svg width={STRIP_W} height={STRIP_H} role=img aria-label='{e(name)}'>"
+            f"<line class=grid x1={STRIP_PAD} x2={STRIP_W - STRIP_PAD} y1='{STRIP_H / 2}' "
+            f"y2='{STRIP_H / 2}'/>{tick}{dots}</svg></td>"
+            f"<td class=muted>{min(values):.3g} … {max(values):.3g}</td></tr>")
+
+
+def across_entry(en):
+    """An entry's results across the case's numbers: a strip a number, its probes that did not
+    pass with why, and its secret set's counts."""
+    e = html.escape
+    row, public = en["row"], en["public"]
+    probes = row["probes"]
+    out = ["<h3>Across its parameters</h3>"]
+    out.append(f"<p>Its probes: {outcome_words(tallied(en, 'probes') or {})}. A strip a number: "
+               "each dot a probe that moves it, at its value (logarithmic), coloured by its "
+               "outcome; the public value a tick.</p>")
+    strips = "".join(strip(name, probes, public) for name in public)
+    if strips:
+        out.append(f"<div class=scroll><table data-nosort>{strips}</table></div>")
+    bad = [p for p in probes if p["outcome"] != "pass"]
+    if bad:
+        out.append("<div class=scroll><table data-nosort><tr><th>probe</th><th>its numbers</th>"
+                   "<th>outcome</th><th>why</th></tr>" + "".join(
+                       f"<tr><td>{e(p['name'])}</td><td class=muted>"
+                       f"{e(moved(p['params'], public))}</td><td class='cell {p['outcome']}'>"
+                       f"{e(p['outcome'])}</td><td class=why>{e(p['why'] or '')}</td></tr>"
+                       for p in bad) + "</table></div>")
+    secret = row.get("secret")
+    if secret:
+        out.append(f"<p>Its secret set: {outcome_words(secret['tally'])}, of {secret['count']}. Nothing else of them is "
+                   "shown until the seed is revealed.</p>")
+    return "\n".join(out)
+
+
+def probes_section(fam, entries):
+    """Every kernel's outcome at every probe, a row a probe; and the secret set's counts."""
+    e = html.escape
+    ran = [en for en in entries if (en["row"] or {}).get("probes")]
+    out = ["<h2 id=probes>The probes</h2>"]
+    if not ran:
+        out.append("<p class=muted>No implementation has run them yet.</p>")
+        return "\n".join(out)
+    out.append("<p class=muted>Generated from the header: each end of each range, each boundary "
+               "and a millionth either side, and where two boundaries meet. Public: they are this "
+               "case's regression tests. A cell's title says why; a click picks the kernel.</p>")
+    by = {en["name"]: {p["name"]: p for p in en["row"]["probes"]} for en in ran}
+    names = []
+    for en in ran:
+        for p in en["row"]["probes"]:
+            if p["name"] not in names:
+                names.append(p["name"])
+    out.append("<div class=scroll><table class=probes data-nosort><tr><th>probe</th>"
+               + "".join(f"<th>{e(en['name'])}</th>" for en in ran) + "</tr>")
+    for n in names:
+        cells = []
+        for en in ran:
+            p = by[en["name"]].get(n)
+            if p is None:
+                cells.append("<td></td>")
+                continue
+            title = e(p["outcome"] + (": " + p["why"] if p["why"] else ""))
+            cells.append(f"<td class='cell {p['outcome']}' data-k='{e(en['name'])}' "
+                         f"title='{title}'>{CODES[p['outcome']]}</td>")
+        out.append(f"<tr><th scope=row class=why>{e(n)}</th>{''.join(cells)}</tr>")
+    out.append("</table></div>")
+    secret = [(en, en["row"]["secret"]) for en in ran if en["row"].get("secret")]
+    out.append("<h2 id=secret>The secret set, its holdout set</h2>")
+    if not secret:
+        out.append(f"<p class=muted>{fam.secret_count} instances a kernel, drawn from a seed only "
+                   "the scheduled run holds. Not run yet.</p>")
+        return "\n".join(out)
+    digests = sorted({s["sha256"] for _, s in secret})
+    out.append(f"<p class=muted>{fam.secret_count} instances, drawn from a seed only the "
+               "scheduled run holds, the same for every kernel. Until the seed is revealed the "
+               "board shows how many of each outcome a kernel had, and nothing else. The seed's "
+               f"SHA-256: {', '.join(f'<code>{d}</code>' for d in digests)}.</p>")
+    out.append("<div class=scroll><table data-nosort><tr><th></th>" + "".join(
+        f"<th>{o}</th>" for o in WORST if any(o in s["tally"] for _, s in secret)) + "</tr>")
+    shown = [o for o in WORST if any(o in s["tally"] for _, s in secret)]
+    for en, s in secret:
+        out.append(f"<tr><th scope=row data-k='{e(en['name'])}'>{e(en['name'])}</th>" + "".join(
+            f"<td class='{'cell ' + o if s['tally'].get(o) else ''}'>{s['tally'].get(o, '')}</td>"
+            for o in shown) + "</tr>")
+    out.append("</table></div>")
+    return "\n".join(out)
 
 
 KEYS = ("volume", "area")
@@ -927,6 +1202,9 @@ def entry(en, exp):
                    "measures them from the file's exact geometry (harness/mass/); its triangles "
                    "are Open CASCADE's mesh of the file, for the pictures.</p>")
 
+    if row and "probes" in row:
+        out.append(across_entry(en))
+
     out.append("<h3>Data</h3>")
     facts = []
     if en["measures"]:
@@ -988,9 +1266,10 @@ def entry(en, exp):
         out.append("<p class=muted>No implementation yet.</p>")
     else:
         rel = os.path.relpath(src, ROOT)
+        marked, laid = pieces(code, src)
         out.append(f"<p class=muted><a href='{REPO}/blob/main/{e(rel)}'>{e(rel)}</a> · {n} "
-                   f"line{'' if n == 1 else 's'} of code, comments left out</p>"
-                   f"<pre class=code>{highlight(code, src)}</pre>")
+                   f"line{'' if n == 1 else 's'} of code{' as laid out here' if laid else ''}, "
+                   f"comments left out</p><pre class=code>{render(marked)}</pre>")
     out.append("</section>")
     return "\n".join(out)
 
@@ -1050,11 +1329,11 @@ VIEWER = """<script type=importmap>
 </script>
 <script>
 // where the viewer cannot start (three.js unreachable or not named, or the browser gives it no
-// WebGL), its spinner stops and says why, rather than turning for ever
+// WebGL), its ring stops and says why, rather than turning for ever
 function viewerFailed(why = 'three.js did not load') {
-  const spinner = document.getElementById('loading');
-  if (!spinner || spinner.hidden) return;
-  spinner.hidden = true;
+  const meter = document.getElementById('loading');
+  if (!meter || meter.hidden) return;
+  meter.hidden = true;
   const note = document.getElementById('faces-note');
   note.textContent = `The 3D viewer could not start: ${why}.`;
   note.hidden = false;
@@ -1069,9 +1348,63 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const canvas = document.getElementById('viewer');
-// the spinner over the canvas, turning until the solid asked for is drawn
-const spinner = document.getElementById('loading');
-const loading = (on) => { spinner.hidden = !on; };
+// What the viewer is doing, said over the canvas until the solid asked for is drawn: `say`
+// {task, detail, fraction, since}, or nothing once it is done. The ring fills to `fraction` (of
+// a download, or of a stage of the work that knows how far it has come) and turns where there
+// is none; `task` names the stage, and `detail` gives its numbers, with the seconds a stage
+// that only turns has taken (from `since`, when it began), once they are a few.
+const meter = document.getElementById('loading');
+const gauge = meter.querySelector('.gauge');
+const bar = meter.querySelector('.bar');
+const words = Object.fromEntries(['percent', 'task', 'detail'].map(
+  (k) => [k, meter.querySelector('.' + k)]));
+let said = null;
+function metered() {
+  if (!said) return;
+  const { task, detail = '', fraction, since } = said;
+  const known = fraction !== undefined;
+  const percent = known ? 100 * Math.min(1, Math.max(0, fraction)) : 0;
+  const seconds = Math.floor((performance.now() - since) / 1000);
+  meter.classList.toggle('turning', !known);
+  bar.style.strokeDasharray = known ? `${percent} 100` : '';
+  if (known) gauge.setAttribute('aria-valuenow', Math.round(percent));
+  else gauge.removeAttribute('aria-valuenow');
+  const text = { percent: known ? `${Math.round(percent)}%` : '', task,
+                 detail: [detail, !known && seconds >= 3 ? `${seconds} s` : '']
+                   .filter(Boolean).join(' · ') };
+  // each written only where it has changed: the task is a status, read out when it does
+  for (const k in text) if (words[k].textContent !== text[k]) words[k].textContent = text[k];
+}
+function say(now) {
+  said = now || null;
+  meter.hidden = !said;
+  metered();
+}
+setInterval(metered, 250);
+// How far each solid being built has come, by its key in `built`; the meter says it of the one
+// the viewer is waiting on (`awaited`), whichever entry asked for it first
+const doing = new Map();
+let awaited = null;
+function tell(key, state) {
+  const was = doing.get(key);
+  state.since = was && was.task === state.task ? was.since : performance.now();
+  doing.set(key, state);
+  if (key === awaited) say(state);
+}
+function wait(key) {
+  awaited = key;
+  say(key && (doing.get(key) || { task: '', since: performance.now() }));
+}
+// once the page has drawn what was just said, or would have (a page not looked at draws
+// nothing): before work that keeps the page's thread, so that its task is seen while it runs
+const drawn = () => new Promise((ok) => {
+  requestAnimationFrame(() => setTimeout(ok));
+  setTimeout(ok, 200);
+});
+// a count with its noun (`3 faces`), and a file's size in words
+const some = (k, one, many = one + 's') => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+const size = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} kB`
+                                     : `${(bytes / 1e6).toFixed(1)} MB`);
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -1150,27 +1483,56 @@ function openEdges(geometry) {
 }
 
 // A file's bytes, unzipped where it is gzipped (a reference shape's files and a kernel's STEP
-// files are kept so, and a server may or may not have unzipped them on the way)
-async function bytesOf(src) {
-  const r = await fetch(src);
+// files are kept so, and a server may or may not have unzipped them on the way). `coming` is
+// told how many have come and of how many ({loaded, total}: `total` is 0 where the server does
+// not say, or says it of a file it zipped on the way), and when they are `unzipping`; `signal`
+// can stop the download.
+async function bytesOf(src, coming = () => {}, signal) {
+  const r = await fetch(src, { signal });
   if (!r.ok) throw new Error(`${src}: ${r.status}`);
-  const buffer = await r.arrayBuffer();
-  const head = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
-  if (head[0] !== 0x1f || head[1] !== 0x8b) return buffer;
-  const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const total = r.headers.get('content-encoding') ? 0 : +r.headers.get('content-length') || 0;
+  const chunks = [];
+  let loaded = 0;
+  coming({ loaded, total });
+  const reader = r.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.length;
+    coming({ loaded, total });
+  }
+  const file = new Blob(chunks);
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  if (head[0] !== 0x1f || head[1] !== 0x8b) return file.arrayBuffer();
+  coming({ loaded, total, unzipping: true });
+  const stream = file.stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream).arrayBuffer();
 }
+// what the meter says of a download of `what` (`the STEP file`), for `bytesOf` to tell `key`
+const downloading = (key, what) => ({ loaded, total, unzipping }) => tell(key, unzipping
+  ? { task: `Unzipping ${what}`, detail: size(loaded) }
+  : { task: `Downloading ${what}`, detail: total ? `${size(loaded)} of ${size(total)}`
+                                                    : size(loaded),
+      fraction: total ? loaded / total : undefined });
 
 // each solid, built once: its surface, its creases and its open edges
 const built = new Map();
 function build(src) {
   if (!built.has(src)) {
-    built.set(src, bytesOf(src).then((buffer) => loader.parse(buffer)).then((geometry) => {
+    tell(src, { task: 'Downloading its triangles' });
+    built.set(src, bytesOf(src, downloading(src, 'its triangles')).then(async (buffer) => {
+      tell(src, { task: 'Reading its triangles', detail: size(buffer.byteLength) });
+      await drawn();
+      const geometry = loader.parse(buffer);
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
       const solid = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
         color: 0xdfe3ea, roughness: 0.75, metalness: 0.0, flatShading: false,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      tell(src, { task: 'Finding its creases and open edges',
+                  detail: some(geometry.attributes.position.count / 3, 'triangle') });
+      await drawn();
       const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 28),
         new THREE.LineBasicMaterial({ color: dark.matches ? 0x0d0d10 : 0x22252a }));
       const group = new THREE.Group();
@@ -1179,13 +1541,14 @@ function build(src) {
       if (open) group.add(open);
       group.userData.sphere = geometry.boundingSphere;
       return group;
-    }));
+    }).finally(() => doing.delete(src)));
   }
   return built.get(src);
 }
 
 // The kinds of surface a face can lie on, as harness/step.py names them, each with its color
-// and its entities in a STEP file. A face on any other surface is `other`.
+// and its entities in a STEP file (which the viewer's worker, mesher.js, tells them by). A face
+// on any other surface is `other`.
 const KINDS = [
   ['plane', 0xb8bec8, ['PLANE']],
   ['cylinder', 0x4c8ed9, ['CYLINDRICAL_SURFACE']],
@@ -1200,169 +1563,17 @@ const KINDS = [
   ['other', 0x6b6b70, []],
 ];
 const COLOR = Object.fromEntries(KINDS.map(([k, c]) => [k, new THREE.Color(c)]));
-const KIND_OF = Object.fromEntries(KINDS.flatMap(([k, , names]) => names.map((n) => [n, k])));
 
-// A STEP entity's parts, a simple entity's one and a complex entity's each in turn, its strings
-// emptied: `NAME(a, (b, c), #3)` as {name: 'NAME', args: ['a', ['b', 'c'], '#3']}, a typed value
-// (`LENGTH_MEASURE(1.)`) a part in its place. Enough for a control net and the unit of length.
-function parts(body) {
-  const tokens = body.match(/'(?:[^']|'')*'|[A-Z_][A-Z0-9_]*\\s*\\(|[(),]|[^\\s(),']+/g) || [];
-  let i = tokens[0] === '(' ? 1 : 0;  // a complex entity's parts are in one more '('
-  const list = () => {  // the items after a '(', to its ')'
-    const out = [];
-    while (i < tokens.length) {
-      const t = tokens[i++];
-      if (t === ')') break;
-      if (t === '(') out.push(list());
-      else if (t.endsWith('(')) out.push({ name: t.slice(0, -1).trim(), args: list() });
-      else if (t !== ',') out.push(t);
-    }
-    return out;
-  };
-  return list().filter((x) => x.name);
-}
-
-// The millimetres in the file's unit of length (Open CASCADE gives the faces in millimetres),
-// as harness/mass/'s Model::unit reads it; null where it does not know it
-const PREFIX = { '$': 1, '.MILLI.': 1e-3, '.CENTI.': 1e-2, '.DECI.': 1e-1, '.KILO.': 1e3,
-                 '.MICRO.': 1e-6, '.NANO.': 1e-9 };
-function millimetres(entities, at) {
-  const scale = (e, depth = 0) => {
-    if (!e || depth > 4) return null;
-    const ps = parts(e.body);
-    const si = ps.find((p) => p.name === 'SI_UNIT');
-    if (si) {
-      const prefix = PREFIX[si.args.length >= 2 ? si.args[si.args.length - 2] : '$'];
-      return prefix === undefined ? null : prefix * 1000;
-    }
-    const by = ps.find((p) => p.name === 'CONVERSION_BASED_UNIT');
-    const measure = by && at(by.args[1]);
-    const m = measure && parts(measure.body).find((p) => p.name.endsWith('MEASURE_WITH_UNIT'));
-    if (!m) return null;
-    const v = typeof m.args[0] === 'object' ? m.args[0].args[0] : m.args[0];
-    const of = scale(at(m.args[1]), depth + 1);
-    return of === null ? null : parseFloat(v) * of;
-  };
-  for (const e of entities.values()) {
-    if (e.names.includes('LENGTH_UNIT')) return scale(e);
-  }
-  return 1;
-}
-
-// The knot spans of a B-spline's parameter, its patches along it: the distinct knots in its
-// domain, less one. A Bézier's is one (as harness/mass/'s implicit_knots has it); a uniform
-// one's, its control points less its degree.
-function spans(bezier, poles, degree, mults, knots) {
-  if (bezier) return 1;
-  if (!mults) return Math.max(1, poles - degree);
-  const all = [];
-  mults.forEach((m, k) => { for (let j = 0; j < +m; j++) all.push(parseFloat(knots[k])); });
-  const lo = all[degree], hi = all[all.length - degree - 1];
-  return Math.max(1, new Set(all.filter((u) => u >= lo && u <= hi)).size - 1);
-}
-
-// A B-spline surface's control net, from its entity: its control points (in millimetres) as rows
-// along u, its degrees, its knot spans and whether it is rational (as harness/step.py's kind
-// has it: the entity says so). Null where it is not one.
-function controlNet(e, at, mm) {
-  const ps = parts(e.body);
-  const bezier = ps.some((p) => p.name === 'BEZIER_SURFACE');
-  let pu, pv, grid, knots = [];
-  if (ps.length === 1) {
-    const [{ name, args }] = ps;
-    [pu, pv, grid] = [+args[1], +args[2], args[3]];
-    if (name === 'B_SPLINE_SURFACE_WITH_KNOTS') knots = args.slice(8, 12);
-  } else {
-    const base = ps.find((p) => p.name === 'B_SPLINE_SURFACE');
-    if (!base) return null;
-    [pu, pv, grid] = [+base.args[0], +base.args[1], base.args[2]];
-    const k = ps.find((p) => p.name === 'B_SPLINE_SURFACE_WITH_KNOTS');
-    if (k) knots = k.args.slice(0, 4);
-  }
-  if (!Array.isArray(grid) || !Array.isArray(grid[0])) return null;
-  const point = (ref) => {
-    const p = at(ref);
-    const c = p && parts(p.body).find((x) => x.name === 'CARTESIAN_POINT');
-    const xyz = c && c.args.find(Array.isArray);
-    return xyz ? [0, 1, 2].map((j) => parseFloat(xyz[j] || 0) * mm) : null;
-  };
-  const points = grid.map((row) => row.map(point));
-  if (points.some((row) => row.some((q) => !q))) return null;
-  return {
-    points, degree: [pu, pv],
-    spans: [spans(bezier, grid.length, pu, knots[0], knots[2]),
-            spans(bezier, grid[0].length, pv, knots[1], knots[3])],
-    rational: e.names.includes('RATIONAL_B_SPLINE_SURFACE'),
-  };
-}
-
-// The kind of each face in a STEP file, in the order Open CASCADE reads them: each solid's
-// shells in turn (its outer shell, then its voids), each shell's faces as it lists them; and
-// the control net of each B-spline surface a face lies on, once however many faces lie on it.
-function readStep(text) {
-  const entities = new Map();
-  const record = /#(\\d+)\\s*=\\s*((?:'(?:[^']|'')*'|[^;'])*);/g;
-  let m;
-  while ((m = record.exec(text))) {
-    // its strings emptied to name it; its own text, which `parts` reads, kept as it is (a part
-    // of the file's, not a copy)
-    const bare = m[2].replace(/'(?:[^']|'')*'/g, "''");
-    const names = bare.trim().startsWith('(')
-      ? [...bare.matchAll(/([A-Z_][A-Z0-9_]*)\\s*\\(/g)].map((x) => x[1])
-      : [(bare.match(/^\\s*([A-Z_][A-Z0-9_]*)/) || [])[1] || '?'];
-    entities.set(+m[1], { names, body: m[2],
-                          refs: [...bare.matchAll(/#(\\d+)/g)].map((x) => +x[1]) });
-  }
-  const surfaceOf = (face) => face.refs[face.refs.length - 1];
-  const kindOf = (face) => {
-    const surface = entities.get(surfaceOf(face));
-    for (const n of surface ? surface.names : []) if (KIND_OF[n]) return KIND_OF[n];
-    return 'other';
-  };
-  const kinds = [];
-  const splines = new Set();
-  for (const e of entities.values()) {
-    if (!e.names.includes('MANIFOLD_SOLID_BREP') && !e.names.includes('BREP_WITH_VOIDS')) continue;
-    for (const r of e.refs) {
-      let shell = entities.get(r);
-      if (shell && shell.names[0] === 'ORIENTED_CLOSED_SHELL') shell = entities.get(shell.refs[0]);
-      if (!shell || !shell.names[0].endsWith('_SHELL')) continue;
-      for (const f of shell.refs) {
-        const face = entities.get(f);
-        if (!face) continue;
-        const kind = kindOf(face);
-        kinds.push(kind);
-        if (kind === 'bspline') splines.add(surfaceOf(face));
-      }
-    }
-  }
-  const at = (ref) => entities.get(+String(ref).slice(1));  // `#12`'s entity
-  const mm = splines.size ? millimetres(entities, at) : null;
-  const nets = mm === null ? []
-    : [...splines].map((s) => controlNet(entities.get(s), at, mm)).filter(Boolean);
-  return { kinds, nets };
-}
-
-// The control nets as lines and dots: each row of control points joined along u and along v,
-// and a dot at each point (smaller where there are thousands); what the solid hides drawn
-// again, faint, through it.
+// The control nets, as the worker's `joined` gives them (`lines`: each row of control points
+// joined along u and along v; `dots`: every point; smaller where there are thousands), what the
+// solid hides drawn again, faint, through it.
 const NETS = 1;  // the layer the nets are drawn on, which the camera sees while they are asked for
-function drawNets(nets) {
-  const lines = [], dots = [];
-  for (const { points } of nets) {
-    for (let i = 0; i < points.length; i++) {
-      for (let j = 0; j < points[i].length; j++) {
-        dots.push(...points[i][j]);
-        if (j + 1 < points[i].length) lines.push(...points[i][j], ...points[i][j + 1]);
-        if (i + 1 < points.length) lines.push(...points[i][j], ...points[i + 1][j]);
-      }
-    }
-  }
+function drawNets({ lines, dots }) {
   const color = dark.matches ? 0xff6fae : 0xc2185b;
   const lineGeometry = new THREE.BufferGeometry();
-  lineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  lineGeometry.setAttribute('position', new THREE.BufferAttribute(lines, 3));
   const dotGeometry = new THREE.BufferGeometry();
-  dotGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dots, 3));
+  dotGeometry.setAttribute('position', new THREE.BufferAttribute(dots, 3));
   const group = new THREE.Group();
   for (const seen of [true, false]) {
     const look = seen ? {} : { transparent: true, opacity: 0.25, depthTest: false };
@@ -1380,113 +1591,195 @@ function drawNets(nets) {
 // What the control nets say of the surfaces: how many, their control points and patches, the
 // largest, and whether any is rational
 function sizeOf(nets) {
-  const count = (n) => n.points.length * n.points[0].length;
+  const count = (n) => n.rows * n.cols;
   const poles = nets.reduce((a, n) => a + count(n), 0);
   const patches = nets.reduce((a, n) => a + n.spans[0] * n.spans[1], 0);
   const big = nets.reduce((a, n) => (count(n) > count(a) ? n : a));
-  const s = (k, one, many = one + 's') => `${k.toLocaleString()} ${k === 1 ? one : many}`;
-  return `${s(nets.length, 'B-spline surface')}: ${s(poles, 'control point')}, `
-    + s(patches, 'patch', 'patches')
-    + (nets.length > 1 ? `; the largest ${big.points.length}×${big.points[0].length} points`
-                       : ` (${big.points.length}×${big.points[0].length} points)`)
+  return `${some(nets.length, 'B-spline surface')}: ${some(poles, 'control point')}, `
+    + some(patches, 'patch', 'patches')
+    + (nets.length > 1 ? `; the largest ${big.rows}×${big.cols} points`
+                       : ` (${big.rows}×${big.cols} points)`)
     + `, degree ${big.degree[0]}×${big.degree[1]}, ${big.spans[0]}×${big.spans[1]} patches`
     + (nets.some((n) => n.rational) ? '; rational' : '');
 }
 
-// Open CASCADE compiled for the browser (occt-import-js), loaded the first time faces are shown
+// The viewer's worker (mesher.js), started the first time faces are shown: it reads a STEP file
+// and meshes its faces with Open CASCADE compiled for the browser (occt-import-js), which it
+// loads as it starts, and says how far it has come, while the page's own thread stays free
 const OCCT = '{occt}/';
-let occt = null;
-function openCascade() {
-  if (!occt) {
-    occt = new Promise((ok, no) => {
-      const script = document.createElement('script');
-      script.src = OCCT + 'occt-import-js.js';
-      script.onload = ok;
-      script.onerror = () => no(new Error('occt-import-js did not load'));
-      document.head.append(script);
-    }).then(() => window.occtimportjs({ locateFile: (name) => OCCT + name }));
-  }
-  return occt;
+const MESHER = '{mesher}';
+let mesher = null;
+function startMesher() {
+  const worker = new Worker(MESHER);
+  worker.failed = new Promise((_, no) => {
+    worker.onerror = () => {
+      // a worker that failed is not asked again: Open CASCADE may have stopped for good
+      worker.terminate();
+      if (mesher === worker) mesher = null;
+      no(new Error("the viewer's worker failed"));
+    };
+  });
+  worker.failed.catch(() => {});  // said of the file it was asked for
+  worker.postMessage({ occt: OCCT });
+  mesher = worker;
 }
 
-// A STEP file's solid, meshed by Open CASCADE: each B-rep face colored by its surface's kind,
-// and the edges bounding each face (those of its triangles that only one of them uses) drawn;
-// and, hidden till asked for, the control nets of its B-spline surfaces. Where the file's faces
-// and Open CASCADE's are not as many, the kinds are not known, and every face is drawn in one
-// color.
+// what the meter says of a stage of the worker's (its message), on a file of `bytes`
+function stage(data, bytes) {
+  switch (data.stage) {
+    case 'read':
+      return { task: 'Reading the STEP file', detail: size(bytes), fraction: data.fraction };
+    case 'nets':
+      return { task: `Reading its ${some(data.surfaces, 'B-spline surface')}`,
+               fraction: data.fraction };
+    case 'start':
+      return { task: 'Starting Open CASCADE' };
+    case 'mesh':
+      return { task: data.faces ? `Meshing its ${some(data.faces, 'face')} with Open CASCADE`
+                                : 'Meshing its faces with Open CASCADE',
+               detail: `${size(bytes)} of STEP` };
+    case 'refine':
+      return { task: 'Meshing its faces finer', detail: some(data.triangles, 'triangle') };
+    default:  // collect
+      return { task: 'Finding the edges of its faces',
+               detail: some(data.triangles, 'triangle'), fraction: data.fraction };
+  }
+}
+
+// The STEP file being read, one at a time: {key, drop}. Open CASCADE at work on a file cannot
+// be asked to stop, and a large file keeps it a minute; so when another file is wanted, this
+// one is dropped (its download stopped, or the worker ended and another started), to be read
+// from the start if its entry is picked again; or, where its solid is drawn from its rough mesh
+// and only the finer one was to come, kept as it is.
+let reading = null;
+
+// a mesh of a solid's faces (the worker's): its triangles and the edges bounding its faces
+function geometries({ positions, normals, colors, seams }) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (normals) geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  else geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  const lines = new THREE.BufferGeometry();
+  lines.setAttribute('position', new THREE.BufferAttribute(seams, 3));
+  return { geometry, lines };
+}
+
+// how finely a solid's faces were meshed (a mesh of the worker's), in words: its deflection
+// is Open CASCADE's, the most its triangles are to stand off the faces. A rough mesh whose
+// finer one was `dropped` stays rough.
+function meshedAs({ triangles, sag, final, capped }, dropped = false) {
+  const by = `a deflection of about ${sag.toPrecision(2)} mm, ${some(triangles, 'triangle')}`;
+  if (!final && dropped) {
+    return `Meshed roughly, to ${by}: another entry was picked before it was meshed finer.`;
+  }
+  if (!final) return `Meshed roughly, to ${by}, while it is meshed finer.`;
+  if (!capped) return `Meshed to ${by}.`;
+  return `Meshed to ${by}: coarser than the ${capped.fine} of its bounding box's diagonal `
+    + `the viewer asks for, which by its rough mesh might make more than `
+    + `${some(capped.budget, 'triangle')}.`;
+}
+
+// A STEP file's solid, meshed by Open CASCADE in the worker, roughly and then finer: each B-rep
+// face colored by its surface's kind, and the edges bounding each face drawn; and, hidden till
+// asked for, the control nets of its B-spline surfaces. Where the file's faces and Open
+// CASCADE's are not as many, the kinds are not known, and every face is drawn in one color. The
+// solid is drawn from the rough mesh, and its finer one, when it comes, put in its place.
 function buildFaces(src) {
   const key = 'step:' + src;
-  if (!built.has(key)) {
-    built.set(key, Promise.all([bytesOf(src), openCascade()]).then(([buffer, oc]) => {
-      const bytes = new Uint8Array(buffer);
-      const { kinds, nets } = readStep(new TextDecoder('latin1').decode(bytes));
-      const read = oc.ReadStepFile(bytes, { linearUnit: 'millimeter',
-        linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.0005,
-        angularDeflection: 0.2 });
-      if (!read.success || !read.meshes.length) throw new Error('Open CASCADE could not read it');
-      const count = read.meshes.reduce((n, mesh) => n + mesh.brep_faces.length, 0);
-      const known = count === kinds.length;
-      const positions = [], normals = [], colors = [], seams = [];
-      const tally = {};
-      let g = 0;
-      for (const mesh of read.meshes) {
-        const p = mesh.attributes.position.array;
-        const n = mesh.attributes.normal ? mesh.attributes.normal.array : null;
-        const index = mesh.index.array;
-        for (const face of mesh.brep_faces) {
-          const kind = known ? kinds[g] : 'other';
-          g++;
-          tally[kind] = (tally[kind] || 0) + 1;
-          const color = COLOR[kind];
-          const uses = new Map();
-          for (let t = face.first; t <= face.last; t++) {
-            const v = [index[3 * t], index[3 * t + 1], index[3 * t + 2]];
-            for (const i of v) {
-              positions.push(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
-              if (n) normals.push(n[3 * i], n[3 * i + 1], n[3 * i + 2]);
-              colors.push(color.r, color.g, color.b);
-            }
-            for (let j = 0; j < 3; j++) {
-              const a = v[j], b = v[(j + 1) % 3];
-              const edge = a < b ? a + ',' + b : b + ',' + a;
-              uses.set(edge, (uses.get(edge) || 0) + 1);
-            }
-          }
-          for (const [edge, used] of uses) {
-            if (used !== 1) continue;
-            const [a, b] = edge.split(',').map(Number);
-            seams.push(p[3 * a], p[3 * a + 1], p[3 * a + 2], p[3 * b], p[3 * b + 1], p[3 * b + 2]);
-          }
+  if (built.has(key)) return built.get(key);
+  if (reading) reading.drop();
+  if (!mesher) startMesher();
+  const stop = new AbortController();
+  let worker = null;  // the worker, while it has the file
+  let group = null;   // the solid, once it is drawn from its rough mesh
+  let finer = null;   // its finer mesh, come before the solid was drawn
+  let dropped = false;
+  const mine = { key, drop() {
+    dropped = true;
+    stop.abort();
+    if (worker) worker.terminate();
+    if (worker && worker === mesher) mesher = null;
+    if (!group) built.delete(key);
+    else if (worker) group.userData.meshed = meshedAs(group.userData.mesh, true);
+    doing.delete(key);
+    reading = null;
+  } };
+  // the worker has done with the file, and may be handed the next
+  const done = () => {
+    worker = null;
+    if (reading === mine) reading = null;
+  };
+  // the solid's finer mesh, in place of its rough one
+  const refine = (mesh) => {
+    const { geometry, lines } = geometries(mesh);
+    const { faces, seams } = group.userData;
+    faces.geometry.dispose();
+    seams.geometry.dispose();
+    faces.geometry = geometry;
+    seams.geometry = lines;
+    group.userData.mesh = mesh;
+    group.userData.meshed = meshedAs(mesh);
+    if (group === described) describe(group);
+  };
+  reading = mine;
+  tell(key, { task: 'Downloading the STEP file' });
+  const solid = bytesOf(src, downloading(key, 'the STEP file'), stop.signal).then((buffer) => {
+    const bytes = buffer.byteLength;
+    worker = mesher;
+    worker.failed.catch(done);
+    const meshed = new Promise((ok, no) => {
+      let rough = true;  // its rough mesh is still to come
+      worker.onmessage = ({ data }) => {
+        if (data.error) {
+          if (rough) no(new Error(data.error));
+          else done();  // the rough mesh stays
+        } else if (data.done) {
+          if (rough) ok(data.done);
+          else if (group) refine(data.done);
+          else finer = data.done;
+          rough = false;
+          if (data.done.final) done();
+        } else if (rough) {
+          tell(key, stage(data, bytes));
         }
-      }
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      if (normals.length === positions.length) {
-        geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-      } else {
-        geometry.computeVertexNormals();
-      }
-      geometry.computeBoundingSphere();
-      const solid = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 0.75, metalness: 0.0, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-      const lines = new THREE.BufferGeometry();
-      lines.setAttribute('position', new THREE.Float32BufferAttribute(seams, 3));
-      const group = new THREE.Group();
-      group.add(solid, new THREE.LineSegments(lines,
-        new THREE.LineBasicMaterial({ color: dark.matches ? 0x0d0d10 : 0x22252a })));
-      group.userData.sphere = geometry.boundingSphere;
-      group.userData.tally = tally;
-      group.userData.known = known;
-      if (nets.length) {
-        group.add(drawNets(nets));
-        group.userData.size = sizeOf(nets);
-      }
-      return group;
-    }));
-  }
-  return built.get(key);
+      };
+    });
+    worker.postMessage({ step: buffer,
+                         kinds: KINDS.map(([k, , names]) => [k, COLOR[k].toArray(), names]) },
+                       [buffer]);
+    return Promise.race([meshed, worker.failed]);
+  }).then(async (mesh) => {
+    tell(key, { task: `Drawing ${some(mesh.triangles, 'triangle')}` });
+    await drawn();
+    const { geometry, lines } = geometries(mesh);
+    const faces = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.75, metalness: 0.0, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    const seams = new THREE.LineSegments(lines,
+      new THREE.LineBasicMaterial({ color: dark.matches ? 0x0d0d10 : 0x22252a }));
+    group = new THREE.Group();
+    group.add(faces, seams);
+    group.userData = { faces, seams, sphere: geometry.boundingSphere, tally: mesh.tally,
+                       known: mesh.known, mesh, meshed: meshedAs(mesh) };
+    if (mesh.nets.length) {
+      group.add(drawNets(mesh.net));
+      group.userData.size = sizeOf(mesh.nets);
+    }
+    if (finer) refine(finer);
+    finer = null;
+    return group;
+  }).catch((error) => {
+    // a worker that failed is not asked again: Open CASCADE may have stopped for good
+    if (worker && worker === mesher) { worker.terminate(); mesher = null; }
+    done();
+    throw error;
+  }).finally(() => {
+    if (!dropped) doing.delete(key);
+  });
+  built.set(key, solid);
+  return solid;
 }
 
 // what the viewer shows: the entry's STEP file, its faces by surface (`faces`), or only where it
@@ -1499,6 +1792,7 @@ const meshNote = document.getElementById('mesh-note');
 const meshWhy = document.getElementById('mesh-why');
 const facesNote = document.getElementById('faces-note');
 const facesNoteText = facesNote.textContent;
+const meshing = document.getElementById('meshing');
 // the control nets' switch, and what they say of the surfaces; whether they are drawn is kept
 // from one entry to the next, and from one page to the next where the browser keeps it
 const netsBar = document.getElementById('nets');
@@ -1557,14 +1851,19 @@ overlayButton.addEventListener('click', () => {
 });
 try { overlaid = localStorage.getItem('brep-bench.overlay') === '1'; } catch (_) {}
 
+// the solid the legend and the paragraph on its mesh are of, while they are shown
+let described = null;
 function marks(showing) {
+  described = null;
   meshNote.hidden = showing !== 'mesh';
   facesNote.hidden = showing !== 'faces';
+  meshing.hidden = true;
   legend.hidden = true;
   netsBar.hidden = true;
 }
 
 function describe(group) {
+  described = group;
   const t = group.userData.tally;
   legend.innerHTML = group.userData.known
     ? KINDS.filter(([k]) => t[k]).map(([k, c]) => `<span class=key><span style='background:#${
@@ -1573,14 +1872,20 @@ function describe(group) {
   legend.hidden = false;
   netsBar.hidden = !group.userData.size;
   netsSize.textContent = group.userData.size || '';
+  meshing.textContent = group.userData.meshed;
+  meshing.hidden = false;
 }
 
+// The camera is fitted to the first solid drawn (not the first asked for: another may be picked
+// while that one loads), and stays put as others are, so they can be compared.
 let wanted = null;
-function place(group, fit) {
+let fitted = false;
+function place(group) {
   if (shown) scene.remove(shown);
   shown = group;
   scene.add(shown);
-  if (fit) {
+  if (!fitted) {
+    fitted = true;
     const { center, radius } = group.userData.sphere;
     const away = new THREE.Vector3(1, -1, 0.9).normalize()
       .multiplyScalar(radius / Math.sin(THREE.MathUtils.degToRad(15)) * 1.05);
@@ -1592,46 +1897,47 @@ function place(group, fit) {
 }
 
 // the entry's triangles, saying why they are shown and not its STEP file
-function showMesh(current, why, fit) {
+function showMesh(current, why) {
   marks('mesh');
   meshWhy.textContent = why;
-  loading(true);
-  build(current.src).then((group) => {
+  const solid = build(current.src);
+  wait(current.src);
+  solid.then((group) => {
     if (current !== wanted) return;  // another entry was picked while this one loaded
-    place(group, fit);
-    loading(false);
+    place(group);
+    wait(null);
   }, (error) => {
     if (current !== wanted) return;
     meshWhy.textContent = `Its triangles could not be shown: ${error.message}.`;
-    loading(false);
+    wait(null);
   });
 }
 
-function show(fit) {
+function show() {
   const current = entry;
   wanted = current;
   if (!current.step) {
-    showMesh(current, current.why || 'It has no STEP file, so its triangles are shown.', fit);
+    showMesh(current, current.why || 'It has no STEP file, so its triangles are shown.');
     return;
   }
   marks('faces');
-  facesNote.textContent = 'Reading the STEP file…';
-  loading(true);
-  buildFaces(current.step).then((group) => {
+  facesNote.textContent = facesNoteText;
+  const solid = buildFaces(current.step);
+  wait('step:' + current.step);
+  solid.then((group) => {
     if (current !== wanted) return;
-    place(group, fit);
-    loading(false);
-    facesNote.textContent = facesNoteText;
+    place(group);
+    wait(null);
     describe(group);
   }, (error) => {
     if (current !== wanted) return;
     if (current.src) {
       showMesh(current, `Open CASCADE could not read its STEP file in the browser `
-        + `(${error.message}), so its triangles are shown instead.`, fit);
+        + `(${error.message}), so its triangles are shown instead.`);
     } else {
       facesNote.textContent = `Open CASCADE could not read its STEP file in the browser: `
         + `${error.message}.`;
-      loading(false);
+      wait(null);
     }
   });
 }
@@ -1643,17 +1949,14 @@ function frame() {
 }
 
 // the entry picked (the page's other script's `entry` event, its detail the paths of its
-// triangles and its STEP file): the camera is fitted to the first solid shown, and stays put as
-// others are picked, so they can be compared; nothing is drawn while the viewer is hidden
-let fitted = false;
+// triangles and its STEP file); nothing is drawn while the viewer is hidden
 function picked(detail) {
   entry = detail || NONE;
   const any = entry.src || entry.step;
   renderer.setAnimationLoop(any ? frame : null);
   overlay();
-  if (!any) { loading(false); return; }
-  show(!fitted);
-  fitted = true;
+  if (!any) { wait(null); return; }
+  show();
 }
 document.addEventListener('entry', (event) => picked(event.detail));
 new ResizeObserver(resize).observe(canvas);
@@ -1662,6 +1965,191 @@ resize();
 const first = document.querySelector('section.entry:not([hidden])');
 picked(first && { ...first.dataset });
 </script>"""
+
+
+# the solid modellers people design in, each with its kernel and constraint solver (docs/kernels.md)
+APPLICATIONS = os.path.join(ROOT, "applications.json")
+# a chevron, the link from an application's kernel to its page on the board
+CHEVRON = ("<svg viewBox='0 0 16 16' aria-hidden=true><path d='M6 3l5 5-5 5' fill=none "
+           "stroke=currentColor stroke-width=2.2 stroke-linecap=round stroke-linejoin=round/></svg>")
+
+
+def applications(registry):
+    """applications.json's entries, checked: each open source (a `license`) or commercial (a
+    `maker`), named once, its `board` a kernel of kernels.json, its `repo` an owner/name and its
+    `unconfirmed` fields its own.  Exits on the first that is not, since the page would link nowhere or misfile it."""
+    with open(APPLICATIONS, encoding="utf-8") as f:
+        apps = json.load(f)["applications"]
+    seen = set()
+    for a in apps:
+        where = f"applications.json: {a.get('name')!r}"
+        if not a.get("name") or not a.get("kernel"):
+            raise SystemExit(f"{where}: an application needs a name and a kernel")
+        if a["name"] in seen:
+            raise SystemExit(f"{where}: listed twice")
+        seen.add(a["name"])
+        if ("license" in a) == ("maker" in a):
+            raise SystemExit(f"{where}: give a license (open source) or a maker (commercial)")
+        if a.get("board") and a["board"] not in registry:
+            raise SystemExit(f"{where}: no kernel {a['board']!r} in kernels.json")
+        if "repo" in a and not re.fullmatch(r"[\w.-]+/[\w.-]+", a["repo"]):
+            raise SystemExit(f"{where}: repo {a['repo']!r} is not owner/name on GitHub")
+        for field in a.get("unconfirmed", []):
+            if field not in ("license", "maker", "kernel", "solver", "scripting") or field not in a:
+                raise SystemExit(f"{where}: unconfirmed {field!r} is none of its fields")
+    return apps
+
+
+def stars(repos, batch=30):
+    """GitHub's star count of each repository in `repos` (owner/name), by the lower-cased name;
+    a repository GitHub does not answer for is left out, and the page shows it blank.  Asked of
+    GitHub's search, which names many repositories in one call (`repo:a/b repo:c/d`), so a build
+    needs a few calls where one a repository would spend an unauthenticated caller's hour; with
+    `GITHUB_TOKEN` set (CI's site job) the calls are the workflow's.  A batch GitHub refuses (422:
+    a repository renamed or gone) is halved until the one it refuses is found and named.  A
+    build with no network, or with GitHub down, says so and goes on: the stars are blank."""
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "brep-bench-site"}
+    if os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
+    found, missing = {}, []
+
+    def ask(names):
+        q = " ".join("repo:" + n for n in names) + " fork:true"
+        url = ("https://api.github.com/search/repositories?"
+               + urllib.parse.urlencode({"q": q, "per_page": 100}))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+                                        timeout=20) as r:
+                items = json.load(r)["items"]
+        except urllib.error.HTTPError as err:
+            if err.code != 422:
+                raise
+            if len(names) == 1:
+                missing.append(names[0])
+            else:
+                ask(names[:len(names) // 2])
+                ask(names[len(names) // 2:])
+            return
+        for item in items:
+            found[item["full_name"].lower()] = item["stargazers_count"]
+        missing.extend(n for n in names if n.lower() not in found)
+
+    names = sorted(set(repos), key=str.lower)
+    try:
+        for i in range(0, len(names), batch):
+            ask(names[i:i + batch])
+    except (OSError, ValueError, KeyError) as err:
+        print(f"applications: GitHub stars not read, from here on ({err})", file=sys.stderr)
+    if missing:
+        print("applications: GitHub has no repository " + ", ".join(missing), file=sys.stderr)
+    return found
+
+
+def starcount(n):
+    """A star count as it is read at a glance: 742, 2k, 4.3k, 36.7k, 122k."""
+    if n < 1000:
+        return str(n)
+    k = (Decimal(n) / 1000).quantize(Decimal("0.1"), ROUND_HALF_UP)
+    if k >= 100:
+        k = k.quantize(Decimal("1"), ROUND_HALF_UP)
+    return f"{k}k".replace(".0k", "k")
+
+
+def applications_page(apps, v="", starred=None):
+    """site/applications.html: the applications, open source and then commercial, each a table
+    sortable by any column (sort.js): its name linked to its home page, its license or maker, its
+    kernel with a chevron to the kernel's page where it is on the board, its solver, and the
+    languages it is scripted in, starred where it is script-native (its model is its script); a
+    field marked unconfirmed carries a ? that leads to what that means.  An open-source one has its
+    repository's GitHub stars, from `starred` (stars()'s answer, read when the page is built), a
+    link to the repository and blank (last, sorted) where GitHub gave none."""
+    starred = starred or {}
+    e = html.escape
+    out = head("Applications · brep-bench", "The solid modelling applications, open source and "
+               "commercial, and the B-rep kernel and the constraint solver each is built on.",
+               0, v, here="applications.html")
+    out.append("<h1>Applications</h1>")
+    out.append("<p class=lede>The solid modelling programs people design in, and the two pieces "
+               "under each that a drawing passes through: the constraint solver that settles its "
+               "sketches and assemblies, and the B-rep kernel that builds its solids; and the "
+               "languages it can be scripted in. A kernel on "
+               "the board has a chevron to its results. Most commercial kernels and solvers are "
+               "licensed, not sold, and none of those is on the board.</p>")
+
+    def unsure(a, field):
+        return ("<a class=unsure href='#unsure' title='not yet confirmed'>?</a>"
+                if field in a.get("unconfirmed", []) else "")
+
+    def note(text):
+        return f"<small>{e(text)}</small>" if text else ""
+
+    for title, second, label in (("Open source", "license", "License"),
+                                 ("Commercial", "maker", "Maker")):
+        rows = sorted((a for a in apps if second in a), key=lambda a: a["name"].casefold())
+        # the open-source table gives its stars column room from the name's and the kernel's
+        open_ = second == "license"
+        widths = (17, 8, 16, 22, 23, 14) if open_ else (19, 0, 17, 24, 24, 16)
+        out.append(f"<h2>{title}</h2><div class=scroll><table class=apps><thead><tr>"
+                   f"<th scope=col style='width: {widths[0]}%'>Application</th>"
+                   + (f"<th scope=col class=num style='width: {widths[1]}%' title='its "
+                      "repository&#39;s stars on GitHub'>Stars</th>" if open_ else "") +
+                   f"<th scope=col style='width: {widths[2]}%'>{label}</th>"
+                   f"<th scope=col style='width: {widths[3]}%'>B-rep kernel</th>"
+                   f"<th scope=col style='width: {widths[4]}%'>Constraint solver</th>"
+                   f"<th scope=col style='width: {widths[5]}%'>Scripting</th></tr></thead><tbody>")
+        for a in rows:
+            name = e(a["name"])
+            if a.get("url"):
+                name = f"<a href='{e(a['url'])}'>{name}</a>"
+            board = ""
+            if a.get("board"):
+                board = (f"<a class=to-board href='kernel.html?k={urllib.parse.quote(a['board'])}' "
+                         f"aria-label='{e(a['board'])} on the board' "
+                         f"title='{e(a['board'])} on the board'>{CHEVRON}</a>")
+            solver = a.get("solver")
+            # a solver not yet known is blank to sort.js, so last whichever the order
+            solver_cell = (f"<td data-v='{e(solver)}'>{e(solver)}{unsure(a, 'solver')}"
+                           f"{note(a.get('solver_note'))}</td>" if solver else
+                           "<td class=none data-v=''>not yet known</td>")
+            if solver and solver.startswith("none"):
+                solver_cell = solver_cell.replace("<td ", "<td class=none ", 1)
+            script = a.get("scripting")
+            native = ("<span class=native title='script-native: its model is its script'>*</span>"
+                      if a.get("script_native") else "")
+            script_cell = (f"<td data-v='{e(script)}'{' class=none' if script == 'none' else ''}>"
+                           f"{e(script)}{native}{unsure(a, 'scripting')}</td>" if script else
+                           "<td class=none data-v=''>not yet known</td>")
+            star_cell = ""
+            if open_:
+                n = starred.get(a.get("repo", "").lower())
+                star_cell = ("<td class='num none' data-v=''>–</td>" if n is None else
+                             f"<td class=num data-v='{n}'><a href='https://github.com/"
+                             f"{e(a['repo'])}' title='{n:,} stars: {e(a['repo'])} on GitHub'>"
+                             f"{starcount(n)}</a></td>")
+            out.append(f"<tr><th scope=row data-v='{e(a['name'])}'>{name}</th>{star_cell}"
+                       f"<td data-v='{e(a[second])}'>{e(a[second])}{unsure(a, second)}</td>"
+                       f"<td data-v='{e(a['kernel'])}'>{e(a['kernel'])}{unsure(a, 'kernel')}"
+                       f"{board}{note(a.get('kernel_note'))}</td>{solver_cell}{script_cell}</tr>")
+        out.append("</tbody></table></div>")
+    if starred:
+        out.append("<p class=muted>Stars are each repository's on GitHub, read when this page "
+                   f"was built ({datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d}); "
+                   "the site is built every night.</p>")
+    out.append("<p class=muted><span class=native>*</span> script-native: the application is an "
+               "editor or a library of code CAD, whose model is a program written in that "
+               "language, not a drawing that a script can also reach.</p>")
+    out.append("<p id=unsure class=muted><span class=unsure>?</span> not yet confirmed from a "
+               "public source: a maker's documentation, a licensing announcement or a credits "
+               "page. An open-source application's license so marked is its kernel's, until its "
+               "own is known. Mesh modellers (OpenSCAD, SketchUp) are left out: what they make is "
+               "not a B-rep. The list is <a href='" + REPO + "/blob/main/applications.json'>"
+               "applications.json</a>; a pull request that adds an application or confirms one "
+               "is welcome.</p>")
+    out.append(f"<script type=module>import {{ sortable }} from './sort.js{v}'; "
+               "sortable(document);</script>")
+    out.append("</body></html>")
+    with open(os.path.join(SITE, "applications.html"), "w", encoding="utf-8") as f:
+        f.write("\n".join(out))
 
 
 def web(data):
@@ -1696,6 +2184,7 @@ def web(data):
 
 def main():
     registry, results, cases, drawings = load()
+    apps = applications(registry)
     for k in registry.values():
         for name in (WORKAROUNDS, ELEGANCE):
             for cid in sorted(set(flags(k, name)) - set(cases)):
@@ -1713,6 +2202,7 @@ def main():
     with open(os.path.join(SITE, "board.json"), "wb") as f:
         f.write(data)
     v = web(data)
+    applications_page(apps, v, stars(a['repo'] for a in apps if 'repo' in a))
     ids = sorted(cases)
     for i, cid in enumerate(ids):
         category = cid.rpartition("/")[0]

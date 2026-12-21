@@ -8,10 +8,11 @@
 //! motion the kernel reads by evaluating it (`Trajectory::General`, its K2 road), the frame read
 //! off the kernel's own B-spline.
 use crate::sketch::block;
+use cad_kernel::{combined, Op};
 use cad_kernel::build::{revolve, Profile, ProfileEdge};
 use cad_kernel::geom::{tolerance, Frame, V};
 use cad_kernel::nurbs::BSpline;
-use cad_kernel::swept::closed::cut_from;
+use cad_kernel::sweeps::sweep;
 use cad_kernel::topo::Brep;
 use cad_kernel::trajectory::{Motion, Path, Stretch, Trajectory};
 use cad_kernel::util::interval::Interval;
@@ -30,9 +31,6 @@ const LEAN: f64 = 30.;
 const RADIUS: f64 = 2.;
 const CORNER: f64 = 0.5;
 const LENGTH: f64 = 3.;
-/// How closely the mill is meshed for the sweep's membership reads: a two-hundred-and-fiftieth of
-/// its corner's radius.
-const BAR: f64 = 0.002;
 
 /// The bull-nose mill about the axis through `c` along the unit `a`, `e` a unit direction square
 /// to it: its meridian in the half-plane from the axis toward `e` — out along its flat end, round
@@ -50,7 +48,7 @@ fn mill(c: V, a: V, e: V) -> Result<Brep, String> {
     ];
     let meridian = Profile { origin: c, normal: cross(a, e), loops: vec![edges],
                              names: Vec::new() };
-    revolve(&meridian, c, a, TAU)
+    Ok(revolve(&meridian, c, a, TAU)?)
 }
 
 /// The frame riding the curve: at `t` its origin the curve's point, its x the unit tangent, its z
@@ -63,7 +61,7 @@ impl Path for Riding {
     fn at(&self, t: f64) -> Result<Motion, KernelError> {
         let (point, rate, acceleration) = self.0.d2(t);
         let speed = norm(rate);
-        if !(speed > 0.) { return Err(format!("the curve stands still at {t}").into()) }
+        if !(speed > 0.) { return Err(KernelError::failed(format!("the curve stands still at {t}"))) }
         let x = scale(rate, 1. / speed);
         let dx = scale(sub(acceleration, scale(x, dot(x, acceleration))), 1. / speed);
         let up = [0., 0., 1.];
@@ -117,9 +115,12 @@ pub fn build() -> Result<Brep, String> {
     let knots = vec![0., 0., 0., 0., 1., 1., 1., 1.];
     let curve = BSpline::new(3, knots, CONTROL.to_vec())?;
     let path = Trajectory::General(Arc::new(Riding(curve)));
-    // the kernel's closed swept solid cut from the block on one arrangement: the sheet each
-    // instant's contact sweeps, fitted, and the mill where it starts and where it stops
+    // the kernel's closed swept solid alone (`sweeps::sweep`), then cut from the block by the
+    // Boolean: the sheet each instant's contact sweeps, fitted, and the mill where it starts and
+    // where it stops
     let size = stock.size().max(tool.size());
-    cut_from(&stock, &tool, &path, [0., 1.], BAR, tolerance(size))
-        .map_err(|why| format!("the mill's sweep not built: {why:?}"))
+    let tol = tolerance(size);
+    let swept = sweep(&tool, &path, [0., 1.], tol)
+        .map_err(|why| format!("the mill's sweep not built: {why:?}"))?;
+    Ok(combined(&stock, &swept, Op::Cut, tol)?)
 }

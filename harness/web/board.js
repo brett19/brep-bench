@@ -146,10 +146,19 @@ export async function load() {
         : r.codes.split('').map(() => null),
       stepWhy: r.stepWhy ? r.stepWhy.map((i) => (i < 0 ? '' : b.stepReasons[i]))
         : r.codes.split('').map(() => ''),
+      // its runs of the parameterized cases at other numbers, by case id (site.py's `across`)
+      across: r.across || {},
     };
   });
+  // the holdout sets: the parameterized cases, each with how many instances its secret set has
+  // (a board.json from before it listed them names those some kernel ran, sixteen each)
+  const index = Object.fromEntries(cases.map((c) => [c.id, c.i]));
+  const listed = b.holdouts || [...new Set(Object.values(b.results).flatMap(
+    (r) => Object.keys(r.across || {})))].sort().map((id) => [id, 16]);
+  const holdouts = listed.filter(([id]) => id in index)
+    .map(([id, count]) => ({ id, count, i: index[id], title: cases[index[id]].title }));
   return { repo: b.repo, cases, categories, kernels, ran: kernels.filter((k) => k.outcomes),
-           tags: b.tags };
+           tags: b.tags, holdouts };
 }
 
 // The least a run's own time is taken as, on a logarithmic scale and in a ratio, where the harness
@@ -240,6 +249,34 @@ export function stepTally(k) {
   const t = {};
   for (const v of k.stepVerdict || []) if (v) t[v] = (t[v] || 0) + 1;
   return Object.keys(STEP_VERDICTS).filter((v) => t[v]).map((v) => [v, t[v]]);
+}
+
+/** Kernel `k`'s holdout sets (SPEC.md, "A parameterized case"): for each parameterized case, in
+ * the board's order, what its secret set came to. `t` is a tally of the set's instances by
+ * outcome and `n` how many it counts: the set's own where the kernel ran it; every instance
+ * missing where the kernel has no implementation of the case; and nothing (`ran` false) where it
+ * has one but its last run drew no secret set (a run without the seed, or from before the case).
+ * `probes` is its tally of the case's probes, null where it ran none, and `nearby` how many
+ * probes and secret instances it got wrong where its public outcome is not wrong. */
+export function holdoutSets(b, k) {
+  return b.holdouts.map((h) => {
+    const a = k.across[h.id];
+    const t = Object.fromEntries(OUTCOMES.map((o) => [o, 0]));
+    if (a && a.secret) for (const [o, n] of Object.entries(a.secret)) t[o] += n;
+    else if (k.outcomes[h.i] === 'missing') t.missing = h.count;
+    const n = Object.values(t).reduce((x, y) => x + y, 0);
+    return { ...h, t, n, ran: n > 0, public: k.outcomes[h.i], probes: a ? a.probes : null,
+             nearby: a ? a.nearby || 0 : 0 };
+  });
+}
+
+/** A holdout set as a bar standing up: its instances stacked from the bottom, a segment a colour
+ * group as tall as its count, the passes first; an empty frame where the set was not run. */
+export function setBar(s) {
+  if (!s.ran) return '<span class=\'set unrun\'></span>';
+  const parts = GROUPS.map((g) => [g, g.of.reduce((n, o) => n + s.t[o], 0)]).filter(([, n]) => n);
+  return `<span class=set>${parts.map(([g, n]) =>
+    `<span class=${g.key} style='flex-grow:${n}'></span>`).join('')}</span>`;
 }
 
 /** The key to the bars' colours. */

@@ -10,20 +10,30 @@ descending, then back to the order drawn, with blank cells last. It has:
   above the middle and its peak memory below, its total time and memory summed beside them), how
   many it passed or built by a workaround and as a faceted solid (below), how many of its solids
   its STEP files hold as closed B-reps (or that it cannot write STEP, or is not set up to; below),
-  each category's outcomes by kernel, the implementations flagged elegant (see
-  [SPEC.md](../SPEC.md#an-implementation)) with what makes each so, and a strip of every case's
-  outcome for every kernel.
+  each category's outcomes by kernel, and a strip of every case's outcome for every kernel; and,
+  for the parameterized cases (see [SPEC.md](../SPEC.md#a-parameterized-case)), its *holdout
+  sets*, the over-fitting meter: a bar a parameterized case, standing side by side in the same
+  order for every kernel, each the case's secret set (its instances at numbers drawn from a seed
+  the board does not show) stacked from the bottom, what the kernel passed first and above it what
+  it did not (refused; wrong, crashed or timed out; missing, where it has no implementation of the
+  case), with the count of instances passed under them, an empty frame for a set its last run did
+  not draw, and ⚠ and a count where it got some probe or holdout instance wrong whose public
+  outcome is not wrong. A kernel that passes the public cases and not these was fitted to them.
 - **An explorer** of every case, searchable by title, id and tag and filtered by category, tag,
   whether the case is settled (has an expected answer: a closed form or two kernels' agreement; see
-  [SPEC.md](../SPEC.md#principles)), and each kernel's outcome. It has views of the cases no kernel
-  passes, the cases one kernel alone passes, the cases the kernels shown differ on, and the cases
-  with a workaround, the cases with an elegant solution, the cases with a faceted solid, and the cases whose STEP is not a closed B-rep. Its cells show each outcome, or each run's time or peak memory, and a column
+  [SPEC.md](../SPEC.md#principles)), whether a kernel shown has an implementation of it flagged
+  elegant (see [SPEC.md](../SPEC.md#an-implementation)), and each kernel's outcome (or whether its
+  implementation is elegant). It has views of the cases no kernel passes, the cases one kernel
+  alone passes, the cases the kernels shown differ on, and the cases with a workaround, the cases
+  with a faceted solid, and the cases whose STEP is not a closed B-rep. Its cells show each outcome, or each run's time or peak memory, and a column
   sorts by what its cells show. Its address records its filters and its sort, so a view can be
   linked.
 - **A page for each kernel:** its outcomes by category, its refusals grouped by reason, its wrong
   answers, crashes and timeouts, its workarounds grouped by the missing feature, its elegant
   implementations and what makes each so, its faceted solids, its STEP verdicts tallied with the
-  cases whose STEP is not a closed B-rep and why, and its times and memory.
+  cases whose STEP is not a closed B-rep and why, its holdout sets (each parameterized case's
+  public outcome, its probes and its secret set counted, and the probes it got wrong where
+  its public outcome is not), and its times and memory.
 - **A performance page:** every run's time, CPU time or peak memory as a log-scale dot plot, each
   the solid built and written as STEP, not meshed or measured, where its kernel writes STEP; a
   summary per kernel; kernels compared pairwise, as geometric-mean ratios over the cases both
@@ -32,17 +42,33 @@ descending, then back to the order drawn, with blank cells last. It has:
   default: the kernel's own time is the runner's own account of it, else timed between the
   runner's pauses (its warm start, SPEC.md), else the run's less its start-up, and a switch counts it again. Results recorded before these measurements show as
   not measured, with the start-up estimated from the kernel's fastest run and marked `*`.
+- **An applications page:** the solid modelling applications, open source and then commercial,
+  each with the B-rep kernel that builds its solids and the constraint solver that settles its
+  sketches, and the languages it can be scripted in, starred where it is script-native (code
+  CAD, whose model is its script); an application's name links to its home page, and its kernel, where the kernel is
+  on the board, has a chevron to the kernel's page. An open-source application has its
+  repository's GitHub stars, read when the site is built. A field not yet confirmed from a public
+  source is marked `?`. It is written from `applications.json` (see
+  [kernels](kernels.md#applications)).
 - **A page for each case:** the description; its expected volume and area with their closed
   forms (or, for an unsettled case, a note that it has none yet); a drawing of the expected solid
   (three views and an isometric); a table of every kernel's entry at a glance, a column each (its
   outcome, its errors or measures, its time, CPU time and peak memory, and its lines of code,
-  comments left out), its columns sorted by a click on a row's head; and the entry picked, by a click on that table or
+  comments left out, a JSON recipe's counted as the page lays it out), its columns sorted by a click on a row's head; and the entry picked, by a click on that table or
   on the buttons under it: its solid in a 3D viewer, as its STEP file has it (meshed in the
   browser by Open CASCADE, occt-import-js), each face colored by the kind of its surface, with
   the edges between them drawn, and, at a click on *Control nets*, each B-spline surface's
   control points, joined in rows along u and along v and faint where the solid hides them, with
   how many surfaces, control points and patches (knot spans) there are, the largest, and whether
-  any is rational; only where it has no STEP file to show (its kernel writes none,
+  any is rational; while the solid loads, a ring over the viewer fills as its file is
+  downloaded, and then says what is being done to it (the file read, its faces meshed by Open
+  CASCADE off the page's own thread, with the seconds that has taken, and their edges found),
+  and picking another entry meanwhile drops that work for the new one's; the faces are meshed
+  roughly first (to 0.01 of the solid's bounding box's diagonal) and drawn, then again as finely
+  as 0.0005 of it, or as near that as the rough mesh's triangles foretell keeps to 500,000, and
+  drawn again in its place, with a sentence under the viewer saying how finely and how many
+  triangles (a solid whose finer mesh was dropped for another entry stays rough); only where it has no
+  STEP file to show (its kernel writes none,
   or the file, gzipped, was larger than 10 MB and deleted) or the file cannot be read, its triangles
   instead (Open CASCADE's of the file, or its runner's own), with a sentence saying which and why,
   and with any open edges of the mesh marked in red; and where its triangles were too large to keep
@@ -59,7 +85,13 @@ descending, then back to the order drawn, with blank cells last. It has:
   *reference*, the original solid the case asks for, shown in the viewer from its STEP file, with its files
   to download and what its STEP file is made of; and, at a click on *Overlay reference* under the
   viewer, its triangles are drawn over any kernel's solid, tinted and see-through, so a result can
-  be held against the original.
+  be held against the original. A parameterized case's page also has its numbers, their public
+  values and ranges, and the boundaries its author named; two more rows in the table of entries,
+  each kernel's probes and secret instances passed, the cell taking the worst outcome among them,
+  and ⚠ by an outcome that is not wrong where some probe or secret instance is; in each entry, a
+  strip a number, each dot a probe that moves it, at its value on a logarithmic axis, coloured by
+  its outcome, and the probes that did not pass and why; a grid of every kernel's outcome at every
+  probe; and each kernel's count of each outcome of the secret set, with the seed's SHA-256.
 - **Faceted solids,** marked ▦: a solid stored as a mesh in B-rep form, a face for every
   triangle or two, where the other kernels bound the same solid by a few curved faces. The board
   marks a result faceted where its solid has at least ten times as many faces as the median of

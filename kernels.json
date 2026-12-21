@@ -79,30 +79,6 @@
       "binary": ["kernels/arris/target/release/brep-bench-arris"]
     },
     {
-      "name": "kentron",
-      "kernel": "https://github.com/rsz269/kentron",
-      "license": "AGPL-3.0-or-later",
-      "backend": "Rust",
-      "frontend": "Rust",
-      "build": [
-        "cargo",
-        "build",
-        "--release",
-        "--manifest-path",
-        "kernels/kentron/Cargo.toml"
-      ],
-      "command": [
-        "kernels/kentron/target/release/brep-bench-kentron"
-      ],
-      "version": [
-        "kernels/kentron/target/release/brep-bench-kentron",
-        "--version"
-      ],
-      "source": "kernels/kentron/src/cases/{category}/{name_snake}.rs",
-      "step": true,
-      "binary": ["kernels/kentron/target/release/brep-bench-kentron"]
-    },
-    {
       "name": "vcad",
       "kernel": "https://github.com/ecto/vcad",
       "license": "MIT",
@@ -302,6 +278,20 @@
       "binary": ["kernels/cadrs/target/release/brep-bench-cadrs"]
     },
     {
+      "name": "leancad",
+      "kernel": "https://github.com/netrondev/leancad",
+      "license": "MIT OR Apache-2.0",
+      "software": [],
+      "backend": "Lean 4",
+      "frontend": "Lean 4 (an experiment: exact arithmetic for planes and quadrics, floating point for sheets of any other kind)",
+      "build": ["env", "-C", "kernels/leancad", "lake", "build"],
+      "command": ["kernels/leancad/.lake/build/bin/brep-bench-leancad"],
+      "version": ["kernels/leancad/.lake/build/bin/brep-bench-leancad", "--version"],
+      "source": "kernels/leancad/cases/{category}/{name_snake}.lean",
+      "step": true,
+      "binary": ["kernels/leancad/.lake/build/bin/brep-bench-leancad"]
+    },
+    {
       "name": "smlib",
       "kernel": "https://github.com/NVIDIA-Omniverse/usd-brep",
       "license": "Apache-2.0",
@@ -331,7 +321,7 @@
     {
       "name": "springrep",
       "kernel": "https://github.com/springcraft-ai/springrep",
-      "license": "MIT",
+      "license": "MIT OR Apache-2.0",
       "backend": "Rust",
       "frontend": "Rust",
       "build": ["cargo", "build", "--release", "--manifest-path", "kernels/springrep/Cargo.toml"],
@@ -393,6 +383,33 @@
       "source": "kernels/workpiece/src/cases/{category}/{name_snake}.rs",
       "step": true,
       "binary": ["kernels/workpiece/target/release/brep-bench-workpiece"]
+    },
+    {
+      "name": "Concrete",
+      "kernel": "https://github.com/Paulllux/concrete",
+      "license": "MIT",
+      "backend": "C++",
+      "frontend": "JSON (recipes of the kernel's operations)",
+      "build": ["python3", "kernels/concrete/build.py"],
+      "command": ["kernels/concrete/bin/brep-bench-concrete"],
+      "version": ["kernels/concrete/bin/brep-bench-concrete", "--version"],
+      "source": "kernels/concrete/cases/{category}/{name}.json",
+      "step": true,
+      "binary": ["kernels/concrete/bin/brep-bench-concrete"]
+    },
+    {
+      "name": "3dcraft",
+      "kernel": "https://github.com/johancoppens/3dcraft",
+      "license": "MIT",
+      "software": [{"name": "3DCraft", "url": "https://3dcraft.dev/"}],
+      "backend": "Rust",
+      "frontend": "3DCraft command scripts (JSON, as its command line, control channel and MCP server run them)",
+      "build": ["cargo", "build", "--release", "--manifest-path", "kernels/3dcraft/Cargo.toml"],
+      "command": ["kernels/3dcraft/target/release/brep-bench-3dcraft"],
+      "version": ["kernels/3dcraft/target/release/brep-bench-3dcraft", "--version"],
+      "source": "kernels/3dcraft/cases/{category}/{name}.json",
+      "step": true,
+      "binary": ["kernels/3dcraft/target/release/brep-bench-3dcraft"]
     },
     {
       "name": "scx",

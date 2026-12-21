@@ -21,7 +21,7 @@ const V_KNOTS: [f64; 9] = [0., 0., 0., 0., 1. / 3., 1., 1., 1., 1.];
 /// A net running round the block's section (`u`) and along x (`v`, as the surface's u runs, on
 /// its knots): `rows[k]` the poles of its kth curve over x.
 fn net(du: usize, uknots: Vec<f64>, rows: Vec<Vec<[f64; 3]>>) -> Net {
-    Net { du, dv: 3, uknots, vknots: U_KNOTS.to_vec(), poles: rows, weights: None }
+    Net::of(du, 3, uknots, U_KNOTS.to_vec(), rows, None)
 }
 
 pub fn build() -> Result<Brep, String> {
@@ -39,5 +39,5 @@ pub fn build() -> Result<Brep, String> {
         net(3, back, over),
         net(1, linear, vec![edge(0), floor(0.)]),
     ];
-    lofted([0., 0., 0.], [1., 0., 0.], [0., SIDE], vec![nets])
+    Ok(lofted([0., 0., 0.], [1., 0., 0.], [0., SIDE], vec![nets])?)
 }
